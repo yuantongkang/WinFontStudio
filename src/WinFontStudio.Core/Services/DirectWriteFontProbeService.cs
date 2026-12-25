@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 
 namespace WinFontStudio.Core.Services;
 
@@ -95,6 +96,7 @@ public sealed class DirectWriteFontProbeService
         return results;
     }
 
+    [SupportedOSPlatform("windows")]
     private static DirectWriteProbeEntry ProbeSingleFamily(IDWriteFontCollection collection, string familyName)
     {
         try

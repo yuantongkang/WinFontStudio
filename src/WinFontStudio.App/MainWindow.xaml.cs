@@ -19,8 +19,6 @@ public sealed partial class MainWindow : Window
         try
         {
             AppWindow.Resize(new SizeInt32(1260, 840));
-            AppWindow.PersistedStateId = "WinFontStudio.MainWindow";
-            AppWindow.PlacementRestorationBehavior = PlacementRestorationBehavior.All;
         }
         catch { /* ignore if unsupported */ }
 
