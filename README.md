@@ -5,115 +5,94 @@
 <h1 align="center">WinFont Studio</h1>
 
 <p align="center">
-  原生 Windows 11 系统字体彻底替换、界面微调、渲染调优与安全备份还原工具
+  Windows 11 系统字体一键替换、界面字号微调、显示清晰度优化与安全还原工具
 </p>
 
 ## 下载
 
-### 方式一：一行命令直接下载并启动（推荐 · 免去浏览器「解除锁定」弹窗）
+### 方式一：一行命令下载并打开（推荐，免去手动「解除锁定」）
 
-在 Windows 终端（PowerShell）中粘贴回车，自动识别架构下载最新版单文件 `WinFontStudio.exe` 到下载目录并立即启动：
+打开 Windows 终端（PowerShell），粘贴下面这行回车，会自动下载适合你电脑的单文件 `WinFontStudio.exe` 到「下载」文件夹并启动：
 
 ```powershell
 irm https://raw.githubusercontent.com/yuantongkang/WinFontStudio/main/scripts/install.ps1 | iex
 ```
 
-### 方式二：直接下载单文件 `.exe`
+### 方式二：手动下载单文件 `.exe`
 
-前往 [Releases](https://github.com/yuantongkang/WinFontStudio/releases) 直接下载单个可执行文件，**无需解压、无需安装运行库，双击即用**：
+前往 [Releases](https://github.com/yuantongkang/WinFontStudio/releases) 直接下载单个 `.exe`，**不用解压、不用装运行库，双击就能用**：
 
-- **`WinFontStudio-win-x64.exe`**：常规 Intel / AMD Windows 11 电脑（推荐）
-- **`WinFontStudio-win-arm64.exe`**：ARM64 Windows 11 设备
+- **`WinFontStudio-win-x64.exe`**：绝大多数 Intel / AMD 电脑（推荐）
+- **`WinFontStudio-win-arm64.exe`**：ARM 处理器 Windows 11 电脑
 
-> 提示：因个人开源项目未购买商业代码签名证书，通过浏览器下载后首次双击可能触发 Windows SmartScreen 提示，点「更多信息 → 仍要运行」即可；若遇到系统 SmartScreen 弹窗异常，使用上方方式一或右键文件「属性 → 勾选解除锁定」即可正常打开。
+> 提示：由于个人开源工具没有购买商业签名证书，浏览器下载后首次双击可能弹出 Windows 安全提示，点击「更多信息 → 仍要运行」即可；如果弹窗异常，直接用上面的方式一，或右键文件「属性 → 勾选解除锁定」即可打开。
+
+## 替换系统字体步骤（4 步搞定）
+
+1. **打开软件并允许管理员权限**
+   - 修改系统字体需要管理员权限，启动时点「是」放行即可。
+2. **选择你想换成的字体**
+   - 在首页「根源替换」里，可以直接点击下载内置的免费可商用字体（**OPPO Sans 4.0**、**华为鸿蒙黑体**、**小米 MiSans**、**思源黑体**、**霞鹜文楷**）；
+   - 也可以直接把本地的 `.ttf / .otf / .ttc / .zip` 字体文件或字体文件夹拖进来。
+3. **确认方案并点击「开始替换」**
+   - 首次替换会自动备份你电脑的原厂微软字体并锁定保存，放心操作；
+   - 想精细控制哪些字体要换、哪些保留，可以在左侧「系统字体清单」里按需勾选（系统图标和 Emoji 字体已自动锁定保护，不用担心图标变方块）。
+4. **重启电脑，全系统生效**
+   - 替换准备完成后按提示重启一次电脑，重新进入桌面后，系统设置、开始菜单、文件资源管理器、右键菜单及各类软件就会全部换成新字体。
+   - **想改回原版？** 打开左侧「备份与还原」，点「一键还原到出厂原版字体」并重启即可完全复原。
 
 ## 界面预览
 
 以下截图均来自 Windows 11 实机运行（已应用 OPPO Sans 4.0 全系统替换效果）：
 
-### 1. 根源替换（内置国内主流免费商用字体直链）
+### 1. 根源替换（内置主流免费商用字体，一键下载加载）
 ![系统字体根源替换](docs/screenshots/01-replace.png)
 
-### 2. 系统字体替换清单（支持逐项勾选与图标字体锁定保护）
+### 2. 系统字体替换清单（支持逐项勾选，图标字体自动锁定保护）
 ![系统字体替换清单](docs/screenshots/02-targets.png)
 
-### 3. 界面字体微调（WindowMetrics 6 项即时同步）
+### 3. 界面字体微调（调整标题栏、桌面图标、菜单等字号，即时生效）
 ![界面字体微调](docs/screenshots/03-metrics.png)
 
-### 4. 字体渲染与平滑调优（ClearType / Gamma / DirectWrite）
+### 4. 字体渲染与平滑调优（改善高分屏或普通屏字体发虚、过细问题）
 ![字体渲染与平滑调优](docs/screenshots/04-rendering.png)
 
-### 5. 备份与一键还原中心（出厂基线保护与独立快照校验）
+### 5. 备份与一键还原中心（自动锁定原厂字体，随时一键恢复）
 ![备份与一键还原中心](docs/screenshots/05-backup.png)
 
-### 6. 系统验收与 Windows 11 高级工具（DirectWrite 实景对照与进程扫描）
+### 6. 系统验收与高级工具（实景核对替换效果、排查占用进程与应急恢复）
 ![系统验收与高级工具](docs/screenshots/06-verify.png)
 
-## 功能概览
+## Windows 11 换系统字体，后台到底要经历哪些步骤？
 
-1. **根源系统字体彻底替换**
-   - 内置纯 C# OpenType/TrueType 二进制重写引擎（`SfntFont`、`NameTableEditor`、`TtcBuilder`）：重写 `name`（含英文 `0x0409` + 简中 `0x0804` + 繁中 `0x0404`）、`OS/2`、`head`、`post`，剥离失效 `DSIG`，并生成表共享双 Face `.ttc`。
-   - 原生支持 Windows 11 `Segoe UI Variable`（`SegUIVar.ttf` + `Small/Text/Display` 独立可变族）与 `Segoe UI` 全权重替换、原生斜体清理（自动合成斜体）。
-   - 严格锁定保护系统图标/符号字体（`Segoe Fluent Icons` / `MDL2 Assets` / `Emoji` / `Symbol` / `Marlett` 等），防止系统图标变方块。
-   - 默认采用 `MoveFileExW(MOVEFILE_DELAY_UNTIL_REBOOT)` 启动前原子替换，无需强杀工作进程；同时支持强制热替换、**独立替换字体包导出**及 **WinRE 高级启动离线脚本（`WinRE-Apply.cmd`）**。
+在 Windows 11 里，**不能**简单把新字体改个文件名直接覆盖进 `C:\Windows\Fonts`，否则轻则不生效、图标变方块，重则导致无法开机。一套安全完整的系统字体替换必须依次完成以下 6 件事——WinFont Studio 会把这些步骤全部自动做完：
 
-2. **内置国内主流免费可商用字体一键下载**
-   - **OPPO Sans 4.0（可变字体）** — 官方直链（15.6 MB ZIP）
-   - **HarmonyOS Sans（华为鸿蒙黑体）** — 华为官方直链（49.7 MB ZIP，自动匹配 SC 多静态字重）
-   - **MiSans（小米澎湃 OS 字体）** — 小米官方直链（217 MB ZIP，含 10 静态字重 + 可变字体）
-   - **思源黑体 / Noto Sans CJK SC（VF）** — GitHub 直链（34.5 MB TTF）
-   - **霞鹜文楷 · 屏幕阅读版 / 标准版** — GitHub 直链（~25 MB TTF）
-   - 支持任意自定义 URL、本地 `.ttf/.otf/.ttc/.zip` 拖放或多字重文件夹加载。
+1. **先备份原厂系统字体和注册表**
+   - Windows 更新或误操作后如果需要复原，必须有原版字库。软件会在首次修改前把系统原始字体完整备份并锁定，同时每次替换都会额外生成一份独立快照和开机命令行恢复脚本，万一出现异常也能离线救回。
+2. **修改字体「内部名称」并匹配不同粗细**
+   - Windows 识别字体看的是字体文件内部写着的名字（比如英文名 `Segoe UI`、`Microsoft YaHei`，以及简体中文名 `微软雅黑`、`宋体`、`新宋体`、`黑体`），而不是文件名本身。
+   - 工具会自动把你选的字体重新封装成 Windows 11 认识的各个字重和合集文件，并确保简体中文启动必需的「新宋体」名称完整保留，避免开机蓝屏。
+3. **避开系统图标和符号字体**
+   - Windows 11 的关闭按钮、设置图标、复选框、Emoji 表情都依赖专门的图标字体。如果一并替换，系统里所有图标都会变成方框乱码。工具已将这些图标字体强制锁定跳过。
+4. **给新字体补齐系统开机读取权限**
+   - 系统启动画面、任务栏和现代应用（设置、开始菜单等）在开机时是以受限系统身份读取字体的。如果直接从普通文件夹把字体移进系统目录，新文件会缺少这些系统账号的读取权限，导致开机字体加载失败。
+   - 工具会在替换前自动为每个新字体文件补齐并核验全部开机必需权限，确认无误后才继续下一步。
+5. **在系统重启前安全替换被占用的字体文件**
+   - 电脑正常运行时，系统字体正被桌面和各种程序占用，无法直接覆盖。工具会把准备好的新字体登记为「下次开机前自动替换」，同时更新相关注册表并清理旧字体缓存。重启过程中，Windows 会在进入桌面之前把新字体安全替换到位。
+6. **开机后核对效果**
+   - 重启进入桌面后，可以在软件的「验证与高级工具」页直观看到各类系统字体是否都已切换成功；以后如果 Windows 大更新把个别系统字体覆盖回微软默认，也能一键检查出来。
 
-3. **界面字体即时微调（noMeiryoUI / DesktopOK 风格）**
-   - 统一设定或分项调整标题栏、桌面图标、菜单、消息框/对话框、小标题、状态栏 6 项字体与字号（pt），即时广播生效，一键恢复 Windows 11 默认。
+## 主要功能
 
-4. **字体渲染与平滑调优（MacType 风格）**
-   - 调节 ClearType / 灰度平滑、RGB/BGR 子像素排列、笔画浓度 Gamma（1000–2200）及 DirectWrite `Avalon.Graphics` 对比度增强，提供浅色/深色双背景实景对比。
-
-5. **高可靠备份与一键还原体系**
-   - **锁定出厂基线（Golden Baseline）**：首次修改前自动将原始微软字体与 5 组注册表备份至 `C:\ProgramData\WinFontStudio\Backups\baseline-original\`，默认锁定防误删，反复换字体后仍可无损回滚。
-   - **每次部署独立快照**：完整原字体 + SHA-256 校验清单 + 5 组 `.reg` + **`EmergencyRestore.ps1`** + 自动识别系统盘符的 **`WinRE-Restore.cmd`**（支持在 Windows 11 高级启动恢复命令行中一键离线恢复）。
-   - 支持备份 ZIP 导出/导入、重启后一键恢复 `NT SERVICE\TrustedInstaller` 标准字体 ACL。
-
-6. **Windows 11 原生诊断与验收**
-   - 直接调用 `dwrite.dll`（DirectWrite COM）实时解析每个系统字体族当前命中的磁盘文件与 TTC Face 编号。
-   - 调用 `rstrtmgr.dll`（Restart Manager）扫描当前占用系统字体的 Windows 进程。
-   - 核验磁盘 SHA-256，及时发现 Windows 更新回写漂移。
-
-## 字体替换技术流程
-
-WinFont Studio 采用「**二进制字库重写 → 双重安全校验 → 启动前原子落盘**」的 6 阶段流程，确保在不破坏系统稳定性的前提下完成全系统替换：
-
-1. **源字体加载与解析**
-   - 从内置官方直链或本地 `.ttf / .otf / .ttc / .zip`、多字重文件夹加载源字体。
-   - 通过 `FontInspector` 解析 OpenType SFNT 表，自动识别字重分布、可变字体轴（`fvar`）以及简/繁体中文字符覆盖度。
-
-2. **出厂基线锁定与独立快照备份**
-   - 首次替换前自动将原始微软系统字体与 5 组注册表项备份至 `C:\ProgramData\WinFontStudio\Backups\baseline-original\` 并锁定，防止反复换字体后丢失原版文件。
-   - 每次部署额外生成独立快照目录（含原字体、SHA-256 校验清单、5 组 `.reg`、`EmergencyRestore.ps1` 与自动识别系统盘符的 `WinRE-Restore.cmd`）。
-
-3. **纯 C# OpenType 二进制重写与打包**
-   - 采用 Copy-on-Write 复用不可变字形表，大幅降低内存占用并提速打包。
-   - 重写 `name` 表（完整写入英文 `0x0409`、简体中文 `0x0804`、繁体中文 `0x0404`，保留 `宋体 / 新宋体 / 微软雅黑 / 黑体 / 等线` 等关键中文族名）。
-   - 修正 `OS/2`（含 `usWeightClass` 与 `CP936` 位 18）、`head`、`post`，剥离失效的 `DSIG` 签名；静态字体目标自动剥离可变字体表（`fvar / gvar / STAT`）。
-   - 构建表共享的双 Face `.ttc`（`msyh`、`simsun`、`msjh`），并生成 Windows 11 专属可变界面字体族（`SegUIVar` 及 `Small / Text / Display`）。
-
-4. **开机安全双重 Fail-Closed 校验（任一项不通过即中止，绝不修改系统）**
-   - **内核 `FontAssoc` 校验**：实时读取 `HKLM\SYSTEM\CurrentControlSet\Control\FontAssoc\Associated DefaultFonts`（简体中文系统为 `simsun.ttc` → `新宋体`），二进制验证待替换字库包含匹配中文族名，彻底防止 `win32kfull.sys` 启动阶段蓝屏。
-   - **进程内 6-SID ACL 授权与校验**：由于同分区（`C:`）`MoveFileExW` 会保留源文件的 NTFS 权限而不会继承 `C:\Windows\Fonts`，部署前通过 `SeTakeOwnershipPrivilege` + `FileSecurity` 在进程内毫秒级赋予并核验全部 6 组开机必需 SID（`SYSTEM`、`Administrators`、`Users`、`LOCAL SERVICE`、`ALL APPLICATION PACKAGES`、`ALL RESTRICTED APPLICATION PACKAGES`），避免 `fontdrvhost`（UMFD）与 `FontCache` 启动时拒访。
-
-5. **原子替换与系统联动**
-   - 自动跳过受保护的系统图标与符号字体（`Segoe Fluent Icons`、`Segoe MDL2 Assets`、`Segoe UI Emoji`、`Marlett`、`Symbol`），防止系统界面图标变方块。
-   - 同步更新 `Fonts`、`FontLink`、`FontSubstitutes` 与 `WindowMetrics` 注册表，清理多余原生斜体并触发字体缓存重建。
-   - 通过 `MoveFileExW(MOVEFILE_DELAY_UNTIL_REBOOT)` 写入 `PendingFileRenameOperations`，重启阶段由 Windows `SMSS` 在字库被进程锁定前完成原子落盘替换（亦支持热替换与 WinRE 离线脚本）。
-
-6. **重启后验收与一键回滚**
-   - 通过原生 `dwrite.dll`（DirectWrite COM）实时探测各系统字体族当前命中的磁盘文件与 TTC Face，配合 `rstrtmgr.dll` 进程占用扫描与 SHA-256 核验，随时发现 Windows 更新回写漂移并一键还原。
+- **一键全系统替换**：内置 OPPO Sans 4.0、华为鸿蒙黑体、小米 MiSans、思源黑体、霞鹜文楷等免费可商用字体直链，也支持导入本地任意字体文件或文件夹。
+- **界面字号即时微调**：无需替换系统文件，就能直接调整标题栏、桌面图标、菜单、对话框、状态栏的字体与大小，即时生效。
+- **字体清晰度与平滑调优**：调节 Windows ClearType、笔画浓淡和对比度，改善发虚、发细、发毛问题，提供浅色/深色背景实时预览。
+- **高可靠备份与还原**：自动锁定原厂字体基线，支持备份压缩包导出/导入，并提供 Windows 高级启动恢复脚本。
+- **效果验收与排查工具**：直观展示各系统字体当前实际渲染效果，支持查看哪些程序占用了字体以及修复字体权限。
 
 ## 本地源码构建
 
-环境要求：Windows 11 + [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)（基于 Windows App SDK 2.7 / WinUI 3）。
+环境要求：Windows 11 + [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)。
 
 ```powershell
 .\scripts\build-win-x64.ps1 -Configuration Release -Runtime win-x64
