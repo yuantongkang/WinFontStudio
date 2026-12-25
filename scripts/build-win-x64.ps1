@@ -2,20 +2,30 @@ param(
     [ValidateSet('Release', 'Debug')]
     [string]$Configuration = 'Release',
     [ValidateSet('win-x64', 'win-arm64')]
-    [string]$Runtime = 'win-x64'
+    [string]$Runtime = 'win-x64',
+    [switch]$SkipTests
 )
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
 $AppProj = Join-Path $Root 'src\WinFontStudio.App\WinFontStudio.App.csproj'
 $TestProj = Join-Path $Root 'tests\WinFontStudio.Core.Tests\WinFontStudio.Core.Tests.csproj'
-$OutDir = Join-Path $Root "artifacts\$Runtime-$Configuration"
-
-Write-Host "[1/3] Running WinFontStudio.Core unit tests..."
-dotnet test $TestProj -c $Configuration
-
-Write-Host "[2/3] Publishing WinUI 3 App ($Runtime / $Configuration)..."
+$PackerProj = Join-Path $Root 'tools\PayloadPacker\PayloadPacker.csproj'
+$LauncherProj = Join-Path $Root 'src\WinFontStudio.Launcher\WinFontStudio.Launcher.csproj'
+$ArtifactsRoot = Join-Path $Root 'artifacts'
+$PayloadDir = Join-Path $ArtifactsRoot "payload\$Runtime-$Configuration"
+$PayloadFile = Join-Path $ArtifactsRoot "payload-$Runtime-$Configuration.bin"
+$LauncherDir = Join-Path $ArtifactsRoot "launcher-$Runtime-$Configuration"
+$OutDir = Join-Path $ArtifactsRoot "$Runtime-$Configuration"
 $platform = if ($Runtime -eq 'win-arm64') { 'ARM64' } else { 'x64' }
+
+if (-not $SkipTests) {
+    Write-Host "[1/4] Running WinFontStudio.Core unit tests..."
+    dotnet test $TestProj -c $Configuration
+}
+
+Write-Host "[2/4] Publishing WinUI 3 App ($Runtime / $Configuration)..."
+if (Test-Path $PayloadDir) { Remove-Item -Recurse -Force $PayloadDir }
 dotnet publish $AppProj `
     -c $Configuration `
     -r $Runtime `
@@ -23,9 +33,27 @@ dotnet publish $AppProj `
     -p:WindowsPackageType=None `
     -p:WindowsAppSDKSelfContained=true `
     -p:SelfContained=true `
+    -p:PublishTrimmed=true `
+    -p:TrimMode=partial `
+    -p:DebugType=none `
+    -p:DebugSymbols=false `
     -p:GenerateAppxPackageOnBuild=false `
     -p:PublishReadyToRun=false `
-    -o $OutDir
+    -o $PayloadDir
 
-Write-Host "[3/3] Done! Executable output:"
-Write-Host "  $OutDir\WinFontStudio.exe"
+Write-Host "[3/4] Packing compressed payload..."
+dotnet run --project $PackerProj -c Release -- $PayloadDir $PayloadFile
+
+Write-Host "[4/4] Building NativeAOT single-file EXE..."
+dotnet publish $LauncherProj `
+    -c Release `
+    -r $Runtime `
+    -p:PublishAot=true `
+    -p:PayloadPath=$PayloadFile `
+    -o $LauncherDir
+
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+$finalExe = Join-Path $OutDir 'WinFontStudio.exe'
+Copy-Item -LiteralPath (Join-Path $LauncherDir 'WinFontStudio.exe') -Destination $finalExe -Force
+$sizeMB = [math]::Round((Get-Item $finalExe).Length / 1MB, 2)
+Write-Host "Done! Single-file EXE: $finalExe (${sizeMB} MB)"

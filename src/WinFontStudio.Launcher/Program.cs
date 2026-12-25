@@ -1,14 +1,16 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
-using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text;
+using WinFontStudio.Launcher.Compression;
 
 namespace WinFontStudio.Launcher;
 
 internal static partial class Program
 {
-    private const string ResourceName = "payload.zip";
+    private const string ResourceName = "payload.bin";
     private const string MainExeName = "WinFontStudio.exe";
 
     [STAThread]
@@ -20,7 +22,7 @@ internal static partial class Program
             using var payloadStream = assembly.GetManifestResourceStream(ResourceName);
             if (payloadStream == null)
             {
-                ShowError("安装包不完整：未找到内置应用资源 (payload.zip)。请重新从 Releases 下载完整版 WinFontStudio.exe。");
+                ShowError("安装包不完整：未找到内置应用资源 (payload.bin)。请重新从 Releases 下载完整版 WinFontStudio.exe。");
                 return 1;
             }
 
@@ -86,7 +88,7 @@ internal static partial class Program
         return Convert.ToHexString(hash)[..16].ToLowerInvariant();
     }
 
-    private static void ExtractPayloadAtomically(Stream zipStream, string runtimeDir, string readyFlag)
+    private static void ExtractPayloadAtomically(Stream payloadStream, string runtimeDir, string readyFlag)
     {
         string tempDir = $"{runtimeDir}.tmp.{Environment.ProcessId}";
         if (Directory.Exists(tempDir))
@@ -97,33 +99,7 @@ internal static partial class Program
 
         try
         {
-            using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Read, leaveOpen: true))
-            {
-                foreach (var entry in archive.Entries)
-                {
-                    string rel = entry.FullName.Replace('/', Path.DirectorySeparatorChar);
-                    if (string.IsNullOrEmpty(rel)) continue;
-
-                    string fullDest = Path.GetFullPath(Path.Combine(tempDir, rel));
-                    if (!fullDest.StartsWith(Path.GetFullPath(tempDir), StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
-
-                    if (rel.EndsWith(Path.DirectorySeparatorChar))
-                    {
-                        Directory.CreateDirectory(fullDest);
-                        continue;
-                    }
-
-                    string? parent = Path.GetDirectoryName(fullDest);
-                    if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
-
-                    using var src = entry.Open();
-                    using var dst = File.Create(fullDest);
-                    src.CopyTo(dst);
-                }
-            }
+            ExtractCompressedPayload(payloadStream, tempDir);
 
             if (Directory.Exists(runtimeDir))
             {
@@ -146,6 +122,112 @@ internal static partial class Program
         {
             try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true); } catch { /* ignore */ }
             throw;
+        }
+    }
+
+    private static void ExtractCompressedPayload(Stream payloadStream, string destinationDir)
+    {
+        byte[] header = new byte[PayloadFormat.CompressedHeaderLength];
+        payloadStream.ReadExactly(header);
+        if (!PayloadFormat.MatchesMagic(header, 0, PayloadFormat.CompressedMagic))
+        {
+            throw new InvalidDataException("内置应用负载格式无效。");
+        }
+
+        long uncompressedLength = BinaryPrimitives.ReadInt64LittleEndian(header.AsSpan(4, 8));
+        if (uncompressedLength <= 0 || uncompressedLength > int.MaxValue)
+        {
+            throw new InvalidDataException("内置应用负载大小无效。");
+        }
+
+        var decoder = new SevenZip.Compression.LZMA.Decoder();
+        decoder.SetDecoderProperties(header.AsSpan(12, 5).ToArray());
+
+        using var decoded = new MemoryStream(checked((int)uncompressedLength));
+        decoder.Code(payloadStream, decoded, -1, uncompressedLength, null);
+        if (decoded.Length != uncompressedLength)
+        {
+            throw new InvalidDataException("内置应用负载解压不完整。");
+        }
+
+        byte[] blob = decoded.GetBuffer();
+        int blobLength = checked((int)uncompressedLength);
+        BcjX86Filter.Decode(blob, 0, blobLength);
+        ExtractArchive(blob, blobLength, destinationDir);
+    }
+
+    private static void ExtractArchive(byte[] blob, int blobLength, string destinationDir)
+    {
+        if (!PayloadFormat.MatchesMagic(blob, 0, PayloadFormat.ArchiveMagic))
+        {
+            throw new InvalidDataException("内置应用归档格式无效。");
+        }
+
+        int cursor = 4;
+        if (cursor + 4 > blobLength)
+        {
+            throw new InvalidDataException("内置应用归档已损坏。");
+        }
+
+        int fileCount = BinaryPrimitives.ReadInt32LittleEndian(blob.AsSpan(cursor));
+        cursor += 4;
+        if (fileCount < 0 || fileCount > 100_000)
+        {
+            throw new InvalidDataException("内置应用归档条目数量无效。");
+        }
+
+        string destRoot = Path.GetFullPath(destinationDir);
+        if (!destRoot.EndsWith(Path.DirectorySeparatorChar))
+        {
+            destRoot += Path.DirectorySeparatorChar;
+        }
+
+        for (int i = 0; i < fileCount; i++)
+        {
+            if (cursor + 2 > blobLength)
+            {
+                throw new InvalidDataException("内置应用归档已损坏。");
+            }
+
+            int pathLength = BinaryPrimitives.ReadUInt16LittleEndian(blob.AsSpan(cursor));
+            cursor += 2;
+            if (cursor + pathLength + 12 > blobLength)
+            {
+                throw new InvalidDataException("内置应用归档已损坏。");
+            }
+
+            string relativePath = Encoding.UTF8.GetString(blob, cursor, pathLength);
+            cursor += pathLength;
+            uint contentLength = BinaryPrimitives.ReadUInt32LittleEndian(blob.AsSpan(cursor));
+            cursor += 4;
+            ulong dataOffset = BinaryPrimitives.ReadUInt64LittleEndian(blob.AsSpan(cursor));
+            cursor += 8;
+
+            string normalized = relativePath.Replace('/', Path.DirectorySeparatorChar);
+            if (normalized.Length == 0 || Path.IsPathRooted(normalized))
+            {
+                throw new InvalidDataException("内置应用归档包含非法路径。");
+            }
+
+            string fullDestination = Path.GetFullPath(Path.Combine(destinationDir, normalized));
+            if (!fullDestination.StartsWith(destRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException("内置应用归档包含越界路径。");
+            }
+
+            if (dataOffset > (ulong)blobLength || contentLength > (uint)(blobLength - (int)dataOffset))
+            {
+                throw new InvalidDataException("内置应用归档数据范围无效。");
+            }
+
+            string? parent = Path.GetDirectoryName(fullDestination);
+            if (!string.IsNullOrEmpty(parent))
+            {
+                Directory.CreateDirectory(parent);
+            }
+
+            using var destination = File.Create(fullDestination);
+            destination.Write(blob, checked((int)dataOffset), checked((int)contentLength));
         }
     }
 

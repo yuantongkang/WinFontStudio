@@ -18,7 +18,11 @@
     <LangVersion>latest</LangVersion>
   </PropertyGroup>
 
-  <ItemGroup Condition="'$(PayloadZipPath)' != '' and Exists('$(PayloadZipPath)')">
-    <EmbeddedResource Include="$(PayloadZipPath)" LogicalName="payload.zip" />
+  <ItemGroup>
+    <Compile Include="..\Shared\PayloadCompression\**\*.cs" Link="Compression\%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(PayloadPath)' != '' and Exists('$(PayloadPath)')">
+    <EmbeddedResource Include="$(PayloadPath)" LogicalName="payload.bin" />
   </ItemGroup>
 </Project>
