@@ -91,6 +91,12 @@ public sealed class SfntFont
                 fsSelection = (ushort)(fsSelection & ~0x0380);
             }
             BigEndianIO.WriteUInt16(patched, 62, fsSelection);
+            // Ensure Simplified Chinese CP936 bit (bit 18 = 0x00040000) is present on zh-CN faces for kernel FontAssoc
+            if (!string.IsNullOrWhiteSpace(spec.FamilyZhCn) && os2Version >= 1 && patched.Length >= 86)
+            {
+                uint cp1 = BigEndianIO.ReadUInt32(patched, 78);
+                BigEndianIO.WriteUInt32(patched, 78, cp1 | 0x00040000u);
+            }
             Tables["OS/2"] = patched;
         }
 
@@ -167,6 +173,32 @@ public sealed class SfntFont
                     throw new InvalidDataException($"OS/2 v{ver} 含有仅 v4+ 合法的 fsSelection 位 ({fsSel:X4}): {Path.GetFileName(filePath)}");
             }
         }
+    }
+
+    /// <summary>
+    /// Verifies that a TTF/TTC file contains at least one face whose Windows (platformID=3)
+    /// nameID=1 family name exactly matches expectedFamilyName (critical for win32kfull!vInitializeFontAssocStatus).
+    /// </summary>
+    public static bool ContainsWindowsFamilyName(string filePath, string expectedFamilyName)
+    {
+        byte[] data = File.ReadAllBytes(filePath);
+        if (data.Length < 12) return false;
+
+        string magic = BigEndianIO.ReadTag(data, 0);
+        int faceCount = magic == "ttcf" ? checked((int)BigEndianIO.ReadUInt32(data, 8)) : 1;
+
+        for (int i = 0; i < faceCount; i++)
+        {
+            var face = LoadFromBytes(data, i);
+            if (!face.Tables.TryGetValue("name", out var nameBytes)) continue;
+            var entries = NameTableEditor.Parse(nameBytes);
+            if (entries.Any(r => r.PlatformId == 3 && r.NameId == 1 &&
+                                 string.Equals(r.DecodeString(), expectedFamilyName, StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     public byte[] ToBytes()

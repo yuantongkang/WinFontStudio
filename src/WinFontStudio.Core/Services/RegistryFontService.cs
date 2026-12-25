@@ -9,6 +9,17 @@ public sealed class RegistryFontService
     public const string FontSubstitutesKeyPath = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\FontSubstitutes";
     public const string FontLinkSystemLinkKeyPath = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\FontLink\SystemLink";
     public const string SessionManagerKeyPath = @"SYSTEM\CurrentControlSet\Control\Session Manager";
+    public const string FontAssocDefaultFontsKeyPath = @"SYSTEM\CurrentControlSet\Control\FontAssoc\Associated DefaultFonts";
+
+    public (string? AssocSystemFont, string? FontPackage) ReadKernelFontAssoc()
+    {
+        if (!OperatingSystem.IsWindows()) return (null, null);
+        using var key = Registry.LocalMachine.OpenSubKey(FontAssocDefaultFontsKeyPath, writable: false);
+        if (key == null) return (null, null);
+        string? file = key.GetValue("AssocSystemFont")?.ToString();
+        string? pkg = key.GetValue("FontPackage")?.ToString();
+        return (file, pkg);
+    }
 
     public static readonly (string Name, string HiveKey)[] BackupKeys =
     {

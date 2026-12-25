@@ -99,6 +99,20 @@ public sealed class OpenTypeEngineTests
         var ttcFace1 = SfntFont.LoadFromBytes(ttcBytes, 1);
         Assert.Equal("Microsoft YaHei", NameTableEditor.GetBestName(NameTableEditor.Parse(ttcFace0.Tables["name"]), 1));
         Assert.Equal("Microsoft YaHei UI", NameTableEditor.GetBestName(NameTableEditor.Parse(ttcFace1.Tables["name"]), 1));
+
+        // Verify ContainsWindowsFamilyName matches localized zh-CN FontAssoc name
+        string tmpTtc = Path.Combine(Path.GetTempPath(), $"wfs_assoc_{Guid.NewGuid():N}.ttc");
+        try
+        {
+            File.WriteAllBytes(tmpTtc, ttcBytes);
+            Assert.True(SfntFont.ContainsWindowsFamilyName(tmpTtc, "微软雅黑"));
+            Assert.True(SfntFont.ContainsWindowsFamilyName(tmpTtc, "Microsoft YaHei UI"));
+            Assert.False(SfntFont.ContainsWindowsFamilyName(tmpTtc, "新宋体"));
+        }
+        finally
+        {
+            if (File.Exists(tmpTtc)) File.Delete(tmpTtc);
+        }
     }
 
     [Fact]

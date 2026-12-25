@@ -150,13 +150,23 @@ public static class NameTableEditor
             SetBothEn(25, ps);
         }
 
-        // Add Chinese Windows localized names (0x0804 zh-CN / 0x0404 zh-TW) so apps querying
-        // "微软雅黑" / "宋体" / "黑体" / "等线" / "微軟正黑體" also resolve natively.
+        // Add Chinese Windows localized names (0x0804 zh-CN, 0x1004 zh-SG, 0x0404 zh-TW) so both apps
+        // and Windows kernel FontAssoc (win32kfull!vInitializeFontAssocStatus looking for "新宋体") resolve cleanly.
         if (!string.IsNullOrWhiteSpace(spec.FamilyZhCn))
         {
-            SetWinLang(0x0804, 1, spec.FamilyZhCn);
-            SetWinLang(0x0804, 2, spec.SubfamilyEn);
-            SetWinLang(0x0804, 4, spec.FullNameZhCn ?? spec.FamilyZhCn);
+            string styleZhCn = spec.SubfamilyEn switch
+            {
+                "Bold" => "粗体",
+                "Italic" => "斜体",
+                "Bold Italic" => "粗斜体",
+                _ => "常规"
+            };
+            foreach (ushort zhLang in new ushort[] { 0x0804, 0x1004 })
+            {
+                SetWinLang(zhLang, 1, spec.FamilyZhCn);
+                SetWinLang(zhLang, 2, styleZhCn);
+                SetWinLang(zhLang, 4, spec.FullNameZhCn ?? spec.FamilyZhCn);
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(spec.FamilyZhTw))

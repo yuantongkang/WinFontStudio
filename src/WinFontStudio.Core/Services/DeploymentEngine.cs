@@ -80,13 +80,25 @@ public sealed class DeploymentEngine
         snapshot.Generated = package.GeneratedFiles;
         snapshot.AddedRegistryValues = package.RegistryValuesToAdd;
 
-        // Step 3.5: Fail-closed pre-flight validation & boot-safe ACL preparation BEFORE mutating any registry key!
-        progress?.Report(new OperationProgress(66, "校验字体与开机权限", "正在逐文件验证字体结构并授予 Windows 11 开机/UMFD 必需读权限..."));
+        // Step 3.5: Fail-closed pre-flight validation (OpenType integrity + kernel FontAssoc BSOD guard + boot-safe ACLs)
+        progress?.Report(new OperationProgress(66, "校验字体与开机权限", "正在逐文件验证字体结构、内核 FontAssoc 名称及 Windows 11 开机必需读权限..."));
+        var (assocFontFile, assocFontPackage) = _registry.ReadKernelFontAssoc();
         foreach (var gen in package.GeneratedFiles)
         {
             ct.ThrowIfCancellationRequested();
             string src = Path.Combine(stageDir, gen.FileName);
             WinFontStudio.Core.OpenType.SfntFont.ValidateFontFile(src);
+
+            // Prevent win32kfull!vInitializeFontAssocStatus+0x23E NULL-deref BSOD (0x3B):
+            // If replacing AssocSystemFont (e.g. simsun.ttc on zh-CN), it MUST expose FontPackage (e.g. "新宋体") in nameID=1.
+            if (!string.IsNullOrWhiteSpace(assocFontFile) && !string.IsNullOrWhiteSpace(assocFontPackage) &&
+                string.Equals(gen.FileName, assocFontFile, StringComparison.OrdinalIgnoreCase) &&
+                !WinFontStudio.Core.OpenType.SfntFont.ContainsWindowsFamilyName(src, assocFontPackage))
+            {
+                throw new InvalidOperationException(
+                    $"安全拦截：{gen.FileName} 缺少系统 FontAssoc 必需族名「{assocFontPackage}」，继续部署将导致 win32kfull.sys 开机蓝屏 (0x3B)，已中止！");
+            }
+
             if (OperatingSystem.IsWindows())
             {
                 _acl.PrepareStagedFontForBootMove(src);

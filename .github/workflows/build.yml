@@ -102,6 +102,11 @@ jobs:
           if (-not (Test-Path "$dir/WinFontStudio.exe")) {
             throw "Expected WinFontStudio.exe in $dir"
           }
+          foreach ($req in @('resources.pri', 'App.xbf', 'MainWindow.xbf', 'Pages/ReplacePage.xbf')) {
+            if (-not (Test-Path "$dir/$req")) {
+              throw "Missing required WinUI 3 XAML/PRI asset in publish output: $dir/$req"
+            }
+          }
           # Keep only zh-CN, zh-TW, zh-Hans, zh-Hant, en-US locale folders (prune 60+ unused MUI folders)
           $keep = @('zh-CN', 'zh-TW', 'zh-Hans', 'zh-Hant', 'en-US')
           Get-ChildItem -Path $dir -Directory | Where-Object {
