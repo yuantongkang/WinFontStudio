@@ -4,7 +4,7 @@ using System.Text;
 
 namespace WinFontStudio.Core.OpenType;
 
-internal static class BigEndianIO
+public static class BigEndianIO
 {
     public static ushort ReadUInt16(ReadOnlySpan<byte> data, int offset) =>
         BinaryPrimitives.ReadUInt16BigEndian(data.Slice(offset, 2));

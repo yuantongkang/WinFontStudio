@@ -1,3 +1,4 @@
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Windows.Graphics;
@@ -7,6 +8,8 @@ namespace WinFontStudio.App;
 
 public sealed partial class MainWindow : Window
 {
+    private int _themeMode; // 0 = Default, 1 = Light, 2 = Dark
+
     public MainWindow()
     {
         InitializeComponent();
@@ -15,9 +18,11 @@ public sealed partial class MainWindow : Window
 
         try
         {
-            AppWindow.Resize(new SizeInt32(1240, 820));
+            AppWindow.Resize(new SizeInt32(1260, 840));
+            AppWindow.PersistedStateId = "WinFontStudio.MainWindow";
+            AppWindow.PlacementRestorationBehavior = PlacementRestorationBehavior.All;
         }
-        catch { /* ignore on constrained environments */ }
+        catch { /* ignore if unsupported */ }
 
         NavView.SelectedItem = NavView.MenuItems[0];
         ContentFrame.Navigate(typeof(ReplacePage));
@@ -48,5 +53,33 @@ public sealed partial class MainWindow : Window
         {
             NavigateTo(tag);
         }
+    }
+
+    private void AppTitleBar_PaneToggleRequested(TitleBar sender, object args)
+    {
+        NavView.IsPaneOpen = !NavView.IsPaneOpen;
+    }
+
+    private void ThemeToggleButton_Click(object sender, RoutedEventArgs e)
+    {
+        _themeMode = (_themeMode + 1) % 3;
+        RootGrid.RequestedTheme = _themeMode switch
+        {
+            1 => ElementTheme.Light,
+            2 => ElementTheme.Dark,
+            _ => ElementTheme.Default
+        };
+        ThemeLabel.Text = _themeMode switch
+        {
+            1 => "浅色",
+            2 => "深色",
+            _ => "跟随系统"
+        };
+        ThemeIcon.Glyph = _themeMode switch
+        {
+            1 => "\uE706",
+            2 => "\uE708",
+            _ => "\uE793"
+        };
     }
 }

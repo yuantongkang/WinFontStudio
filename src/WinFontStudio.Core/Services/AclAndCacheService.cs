@@ -123,6 +123,22 @@ public sealed class AclAndCacheService
         });
     }
 
+    /// <summary>
+    /// Reboots directly into Windows 11 Advanced Startup / WinRE recovery menu (shutdown /r /o)
+    /// so the user can enter Safe Mode or Command Prompt to run WinRE-Apply.cmd / WinRE-Restore.cmd.
+    /// </summary>
+    public void RebootToAdvancedStartup(int delaySeconds = 5)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        Process.Start(new ProcessStartInfo
+        {
+            FileName = "shutdown.exe",
+            Arguments = $"/r /o /f /t {delaySeconds}",
+            UseShellExecute = false,
+            CreateNoWindow = true
+        });
+    }
+
     private static bool TryDeleteFile(string path)
     {
         try

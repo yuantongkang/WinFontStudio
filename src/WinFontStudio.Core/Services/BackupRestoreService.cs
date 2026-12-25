@@ -470,5 +470,38 @@ public sealed class BackupRestoreService
 
         string scriptPath = Path.Combine(snapshotDir, "EmergencyRestore.ps1");
         await File.WriteAllTextAsync(scriptPath, script, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true), ct);
+
+        // Also generate a pure-CMD WinRE recovery script that auto-detects the real Windows partition letter in WinRE
+        const string winreCmd = """
+            @echo off
+            setlocal EnableDelayedExpansion
+            echo ============================================================
+            echo  WinFont Studio - WinRE / Safe Mode Emergency Font Restore
+            echo ============================================================
+            set "SRC=%~dp0fonts"
+            set "WIN_DRIVE="
+            for %%D in (C D E F G H I J K L M N O P Q R S T U V W X Y Z) do (
+                if exist "%%D:\Windows\Fonts\seguisym.ttf" (
+                    if /I not "%%D:"=="X:" (
+                        set "WIN_DRIVE=%%D:"
+                        goto :found
+                    )
+                )
+            )
+            echo [ERROR] Could not locate Windows\Fonts partition automatically.
+            pause
+            exit /b 1
+            :found
+            echo Detected Windows partition: %WIN_DRIVE%\Windows\Fonts
+            echo Restoring backup fonts from: %SRC%
+            xcopy "%SRC%\*.*" "%WIN_DRIVE%\Windows\Fonts\" /Y /H /R
+            del /F /Q "%WIN_DRIVE%\Windows\System32\FNTCACHE.DAT" 2>nul
+            del /F /Q "%WIN_DRIVE%\Windows\ServiceProfiles\LocalService\AppData\Local\FontCache\*.*" 2>nul
+            echo.
+            echo [OK] Restore completed. You may close Command Prompt and reboot Windows.
+            pause
+            """;
+        string winrePath = Path.Combine(snapshotDir, "WinRE-Restore.cmd");
+        await File.WriteAllTextAsync(winrePath, winreCmd.Replace("\n", "\r\n"), Encoding.ASCII, ct);
     }
 }

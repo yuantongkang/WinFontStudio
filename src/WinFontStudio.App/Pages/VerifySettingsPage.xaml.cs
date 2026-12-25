@@ -10,6 +10,8 @@ namespace WinFontStudio.App.Pages;
 public sealed partial class VerifySettingsPage : Page
 {
     private readonly SystemVerifyService _verify = new();
+    private readonly DirectWriteFontProbeService _dwrite = new();
+    private readonly FontLockInspectorService _lockInspector = new();
     private readonly AclAndCacheService _acl = new();
     private readonly FontToolsBridge _fontTools = new();
     private readonly bool _isInitialized;
@@ -19,10 +21,11 @@ public sealed partial class VerifySettingsPage : Page
         InitializeComponent();
         var opts = AppState.Current.Options;
         ExecModeRadios.SelectedIndex = opts.ExecutionMode == ExecutionMode.HotSwapWithBootFallback ? 1 : 0;
-        ChkKillExplorer.IsChecked = opts.KillExplorerOnHotSwap;
-        ChkPreferFontTools.IsChecked = opts.PreferFontToolsInstancer;
+        ToggleKillExplorer.IsOn = opts.KillExplorerOnHotSwap;
+        TogglePreferFontTools.IsOn = opts.PreferFontToolsInstancer;
         _isInitialized = true;
         RunVerification();
+        RunDirectWriteProbe();
     }
 
     private void RunVerification()
@@ -32,9 +35,22 @@ public sealed partial class VerifySettingsPage : Page
         VerifySummaryText.Text = $"最近部署：{report.LatestManifestId} · 核验通过 {report.PassedCount}/{report.TotalChecked} · 待重启队列 {report.PendingRenameCount} 项 · FontCache：{report.FontCacheServiceStatus}";
     }
 
+    private void RunDirectWriteProbe()
+    {
+        var list = _dwrite.ProbeFamilies();
+        DirectWriteListView.ItemsSource = list;
+    }
+
+    private void ProbeDirectWrite_Click(object sender, RoutedEventArgs e)
+    {
+        RunDirectWriteProbe();
+        ShowBanner(InfoBarSeverity.Success, "DirectWrite 实时探测完成", "已通过原生 dwrite.dll COM 接口刷新全部核心系统字体族的实际文件映射。");
+    }
+
     private void RunVerify_Click(object sender, RoutedEventArgs e)
     {
         RunVerification();
+        RunDirectWriteProbe();
         ShowBanner(InfoBarSeverity.Informational, "系统核验已刷新", VerifySummaryText.Text);
     }
 
@@ -49,11 +65,35 @@ public sealed partial class VerifySettingsPage : Page
         }
     }
 
-    private void AdvancedOpt_Changed(object sender, RoutedEventArgs e)
+    private void AdvancedOpt_Toggled(object sender, RoutedEventArgs e)
     {
         if (!_isInitialized) return;
-        AppState.Current.Options.KillExplorerOnHotSwap = ChkKillExplorer.IsChecked == true;
-        AppState.Current.Options.PreferFontToolsInstancer = ChkPreferFontTools.IsChecked == true;
+        AppState.Current.Options.KillExplorerOnHotSwap = ToggleKillExplorer.IsOn;
+        AppState.Current.Options.PreferFontToolsInstancer = TogglePreferFontTools.IsOn;
+    }
+
+    private async void ScanLocks_Click(object sender, RoutedEventArgs e)
+    {
+        string[] coreFiles =
+        {
+            Path.Combine(AclAndCacheService.WindowsFontsDir, "segoeui.ttf"),
+            Path.Combine(AclAndCacheService.WindowsFontsDir, "SegUIVar.ttf"),
+            Path.Combine(AclAndCacheService.WindowsFontsDir, "msyh.ttc"),
+            Path.Combine(AclAndCacheService.WindowsFontsDir, "simsun.ttc")
+        };
+
+        var locks = await Task.Run(() => _lockInspector.InspectLocks(coreFiles));
+        if (locks.Count == 0)
+        {
+            ShowBanner(InfoBarSeverity.Success, "未检测到用户态进程独占锁定",
+                "Restart Manager 未发现阻止替换的普通用户态进程（系统内核/fontdrvhost 映射由启动前原子替换 MoveFileEx 无缝处理）。");
+        }
+        else
+        {
+            string detail = string.Join("、", locks.Take(10).Select(l => $"{l.ApplicationName} (PID {l.ProcessId})"));
+            ShowBanner(InfoBarSeverity.Informational, $"检测到 {locks.Count} 个进程正在使用核心系统字体",
+                $"占用进程：{detail}。建议使用默认的“启动前原子替换”模式，无需强杀进程。");
+        }
     }
 
     private async void FixAcls_Click(object sender, RoutedEventArgs e)
@@ -100,6 +140,24 @@ public sealed partial class VerifySettingsPage : Page
         {
             ShowBanner(InfoBarSeverity.Informational, "未检测到 Python fontTools（纯 C# 引擎仍可正常工作）",
                 "鸿蒙（HarmonyOS Sans）/ 小米（MiSans）自带原生多静态字重，无需 fontTools。如需对单文件可变字体做精确多字重静态化，可安装 Python 并执行 pip install fonttools。");
+        }
+    }
+
+    private async void RebootWinRe_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = "确认重启进入 Windows 11 高级启动（WinRE）？",
+            Content = "系统将在 5 秒后重启并进入「疑难解答 -> 高级选项 -> 命令提示符 / 启动设置（安全模式）」。\n\n" +
+                      "你的备份目录（C:\\ProgramData\\WinFontStudio\\Backups\\）与导出字体包内均已自动生成 WinRE-Restore.cmd / WinRE-Apply.cmd，进入恢复命令行直接运行即可自动识别系统盘符完成恢复或覆盖。",
+            PrimaryButtonText = "立即进入高级启动",
+            CloseButtonText = "取消"
+        };
+
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        {
+            _acl.RebootToAdvancedStartup(5);
         }
     }
 

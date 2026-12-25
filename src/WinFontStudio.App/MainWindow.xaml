@@ -3,28 +3,44 @@
     x:Class="WinFontStudio.App.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Title="WinFont Studio · 系统字体彻底替换与调优工具">
+    Title="WinFont Studio · Windows 11 系统字体替换与调优">
 
     <Window.SystemBackdrop>
         <MicaBackdrop Kind="BaseAlt" />
     </Window.SystemBackdrop>
 
-    <Grid>
+    <Grid x:Name="RootGrid">
         <Grid.RowDefinitions>
-            <RowDefinition Height="44" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Custom Extended Win11 Title Bar -->
-        <Grid x:Name="AppTitleBar" Grid.Row="0" Padding="16,0,140,0" VerticalAlignment="Stretch">
-            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                <FontIcon Glyph="&#xE8D2;" FontSize="16" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                <TextBlock Text="WinFont Studio" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
-                <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="6,2">
-                    <TextBlock Text="WinUI 3 · 根源系统字体替换 &amp; 调优" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                </Border>
-            </StackPanel>
-        </Grid>
+        <!-- Native WinUI 3 Fluent 2 TitleBar Control -->
+        <TitleBar
+            x:Name="AppTitleBar"
+            Grid.Row="0"
+            Title="WinFont Studio"
+            Subtitle="Windows 11 系统字体彻底替换与调优"
+            IsBackButtonVisible="False"
+            IsPaneToggleButtonVisible="True"
+            PaneToggleRequested="AppTitleBar_PaneToggleRequested">
+            <TitleBar.IconSource>
+                <FontIconSource Glyph="&#xE8D2;" />
+            </TitleBar.IconSource>
+            <TitleBar.RightHeader>
+                <Button
+                    x:Name="ThemeToggleButton"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    ToolTipService.ToolTip="切换外观主题（跟随系统 / 浅色 / 深色）"
+                    Click="ThemeToggleButton_Click">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon x:Name="ThemeIcon" Glyph="&#xE793;" FontSize="14" />
+                        <TextBlock x:Name="ThemeLabel" Text="跟随系统" FontSize="12" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+            </TitleBar.RightHeader>
+        </TitleBar>
 
         <!-- Fluent NavigationView -->
         <NavigationView
@@ -32,6 +48,7 @@
             Grid.Row="1"
             PaneDisplayMode="Left"
             IsBackButtonVisible="Collapsed"
+            IsPaneToggleButtonVisible="False"
             IsSettingsVisible="False"
             OpenPaneLength="236"
             SelectionChanged="NavView_SelectionChanged">
@@ -65,7 +82,7 @@
             </NavigationView.MenuItems>
 
             <NavigationView.FooterMenuItems>
-                <NavigationViewItem Content="验证与高级工具" Tag="verify" ToolTipService.ToolTip="字体生效对照验收、FontCache 清理与 TrustedInstaller ACL 修复">
+                <NavigationViewItem Content="验证与高级工具" Tag="verify" ToolTipService.ToolTip="DirectWrite 实时解析、锁文件进程扫描、ACL 修复与 WinRE 高级启动">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE9D9;" />
                     </NavigationViewItem.Icon>

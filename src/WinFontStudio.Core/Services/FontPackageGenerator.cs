@@ -223,7 +223,43 @@ public sealed class FontPackageGenerator
         var json = JsonSerializer.Serialize(result, new JsonSerializerOptions { WriteIndented = true });
         await File.WriteAllTextAsync(result.ManifestPath, json, ct);
 
-        progress?.Report(new OperationProgress(100, "打包完成", $"已生成 {generatedFiles.Count} 个字体文件（含 {filesToRemove.Count} 个斜体清理项）"));
+        // Also emit a WinRE-Apply.cmd script inside the generated font pack for Advanced Startup / Recovery CMD deployment
+        const string winreApply = """
+            @echo off
+            setlocal EnableDelayedExpansion
+            echo ============================================================
+            echo  WinFont Studio - WinRE / Safe Mode Offline Font Apply
+            echo ============================================================
+            set "SRC=%~dp0"
+            set "WIN_DRIVE="
+            for %%D in (C D E F G H I J K L M N O P Q R S T U V W X Y Z) do (
+                if exist "%%D:\Windows\Fonts\seguisym.ttf" (
+                    if /I not "%%D:"=="X:" (
+                        set "WIN_DRIVE=%%D:"
+                        goto :found
+                    )
+                )
+            )
+            echo [ERROR] Could not locate Windows\Fonts partition automatically.
+            pause
+            exit /b 1
+            :found
+            echo Detected Windows partition: %WIN_DRIVE%\Windows\Fonts
+            xcopy "%SRC%*.ttf" "%WIN_DRIVE%\Windows\Fonts\" /Y /H /R
+            xcopy "%SRC%*.ttc" "%WIN_DRIVE%\Windows\Fonts\" /Y /H /R
+            del /F /Q "%WIN_DRIVE%\Windows\System32\FNTCACHE.DAT" 2>nul
+            del /F /Q "%WIN_DRIVE%\Windows\ServiceProfiles\LocalService\AppData\Local\FontCache\*.*" 2>nul
+            echo.
+            echo [OK] Fonts applied offline. Reboot into Windows 11 now.
+            pause
+            """;
+        await File.WriteAllTextAsync(
+            Path.Combine(outputDirectory, "WinRE-Apply.cmd"),
+            winreApply.Replace("\n", "\r\n"),
+            System.Text.Encoding.ASCII,
+            ct);
+
+        progress?.Report(new OperationProgress(100, "打包完成", $"已生成 {generatedFiles.Count} 个字体文件（含 {filesToRemove.Count} 个斜体清理项及 WinRE-Apply.cmd）"));
         return result;
     }
 

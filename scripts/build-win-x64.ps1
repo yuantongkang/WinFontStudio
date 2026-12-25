@@ -23,6 +23,8 @@ dotnet publish $AppProj `
     -p:WindowsPackageType=None `
     -p:WindowsAppSDKSelfContained=true `
     -p:SelfContained=true `
+    -p:GenerateAppxPackageOnBuild=false `
+    -p:PublishReadyToRun=false `
     -o $OutDir
 
 Write-Host "[3/3] Done! Executable output:"
