@@ -157,6 +157,76 @@ public sealed class OpenTypeEngineTests
     }
 
     [Fact]
+    public void BootAclPolicy_IncludesAllWin11UmfdAndFontCacheSids()
+    {
+        var grants = AclAndCacheService.RequiredBootGrantArgs;
+        Assert.Contains("*S-1-5-18:(F)", grants);      // SYSTEM
+        Assert.Contains("*S-1-5-32-544:(F)", grants);  // Administrators
+        Assert.Contains("*S-1-5-32-545:(RX)", grants); // Users
+        Assert.Contains("*S-1-5-19:(RX)", grants);     // LOCAL SERVICE (FontCache)
+        Assert.Contains("*S-1-15-2-1:(RX)", grants);   // ALL APPLICATION PACKAGES (fontdrvhost UMFD)
+        Assert.Contains("*S-1-15-2-2:(RX)", grants);   // ALL RESTRICTED APPLICATION PACKAGES
+    }
+
+    [Fact]
+    public void StaticFaceConversion_StripsAllVariationTablesAndMasksOs2V3Bits()
+    {
+        var origName = NameTableEditor.Serialize(new[]
+        {
+            new NameRecordEntry(3, 1, 0x0409, 1, Encoding.BigEndianUnicode.GetBytes("VarSource")),
+            new NameRecordEntry(3, 1, 0x0409, 2, Encoding.BigEndianUnicode.GetBytes("Regular"))
+        });
+
+        var sfnt = new SfntFont();
+        var head = new byte[54];
+        BigEndianIO.WriteUInt16(head, 18, 1000);
+        var os2 = new byte[96];
+        BigEndianIO.WriteUInt16(os2, 0, 3);   // OS/2 version 3
+        BigEndianIO.WriteUInt16(os2, 4, 400);
+        var cmap = new byte[16];
+        var post = new byte[32];
+
+        sfnt.Tables["head"] = head;
+        sfnt.Tables["OS/2"] = os2;
+        sfnt.Tables["cmap"] = cmap;
+        sfnt.Tables["post"] = post;
+        sfnt.Tables["name"] = origName;
+        sfnt.Tables["glyf"] = new byte[64];
+        sfnt.Tables["fvar"] = new byte[32];
+        sfnt.Tables["gvar"] = new byte[32];
+        sfnt.Tables["STAT"] = new byte[32];
+        sfnt.Tables["HVAR"] = new byte[32];
+
+        // Request OS/2 v4-only bit 0x100 on an OS/2 v3 font + static conversion (keepVariableTables: false)
+        var spec = new FaceSpec(300, "Segoe UI Semilight", "Regular", FsSelectionOverride: 0x0100);
+        sfnt.ApplyFaceSpec(spec, keepVariableTables: false);
+
+        Assert.False(sfnt.Tables.ContainsKey("fvar"));
+        Assert.False(sfnt.Tables.ContainsKey("gvar"));
+        Assert.False(sfnt.Tables.ContainsKey("STAT"));
+        Assert.False(sfnt.Tables.ContainsKey("HVAR"));
+
+        ushort maskedFsSel = BigEndianIO.ReadUInt16(sfnt.Tables["OS/2"], 62);
+        Assert.Equal(0, maskedFsSel & 0x0380);
+
+        string tempTtf = Path.Combine(Path.GetTempPath(), $"wfs_static_check_{Guid.NewGuid():N}.ttf");
+        try
+        {
+            sfnt.SaveToFile(tempTtf);
+            SfntFont.ValidateFontFile(tempTtf);
+
+            // Now corrupt OS/2 v3 with illegal 0x100 bit and verify ValidateFontFile rejects it
+            BigEndianIO.WriteUInt16(sfnt.Tables["OS/2"], 62, 0x0100);
+            sfnt.SaveToFile(tempTtf);
+            Assert.Throws<InvalidDataException>(() => SfntFont.ValidateFontFile(tempTtf));
+        }
+        finally
+        {
+            if (File.Exists(tempTtf)) File.Delete(tempTtf);
+        }
+    }
+
+    [Fact]
     public void RealOppoSansFont_InspectAndRewriteIfPresent()
     {
         string oppoPath = Path.Combine(

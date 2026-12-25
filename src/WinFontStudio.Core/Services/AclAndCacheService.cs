@@ -8,8 +8,27 @@ public sealed class AclAndCacheService
     public const string ReferenceFontPath = @"C:\Windows\Fonts\seguisym.ttf";
 
     /// <summary>
-    /// Temporarily grants Administrators and SYSTEM FullControl so MoveFileEx / boot SMSS can replace
-    /// TrustedInstaller-owned system font files cleanly.
+    /// Security IDs that MUST have ReadAndExecute (or FullControl) on every font file in C:\Windows\Fonts
+    /// BEFORE Windows 11 reboots. Same-volume MoveFileEx preserves the staged file's ACL instead of
+    /// inheriting C:\Windows\Fonts's ACL — missing S-1-15-2-1 / S-1-15-2-2 / S-1-5-32-545 / S-1-5-19
+    /// causes fontdrvhost (UMFD) and FontCache to get Access Denied at boot and fail startup!
+    /// </summary>
+    public static readonly string[] RequiredBootGrantArgs =
+    {
+        "*S-1-5-18:(F)",      // NT AUTHORITY\SYSTEM (required for SMSS MoveFileEx)
+        "*S-1-5-32-544:(F)",  // BUILTIN\Administrators
+        "*S-1-5-32-545:(RX)", // BUILTIN\Users (GDI / Win32 / Logon)
+        "*S-1-5-19:(RX)",     // NT AUTHORITY\LOCAL SERVICE (FontCache service)
+        "*S-1-15-2-1:(RX)",   // ALL APPLICATION PACKAGES (fontdrvhost UMFD / WinUI / UWP)
+        "*S-1-15-2-2:(RX)"    // ALL RESTRICTED APPLICATION PACKAGES (sandboxed UMFD / Shell)
+    };
+
+    public static string BuildIcaclsBootGrantCommandLine(string targetPattern) =>
+        $"icacls \"{targetPattern}\" /grant " + string.Join(" ", RequiredBootGrantArgs.Select(a => $"\"{a}\""));
+
+    /// <summary>
+    /// Prepares an existing file in C:\Windows\Fonts to be replaced/moved by SMSS at boot,
+    /// without ever stripping its existing read permissions.
     /// </summary>
     public void PrepareFileForReplacement(string filePath)
     {
@@ -18,8 +37,51 @@ public sealed class AclAndCacheService
         var (c1, o1) = RegistryFontService.RunNative("takeown.exe", new[] { "/f", filePath, "/a" });
         if (c1 != 0) throw new InvalidOperationException($"takeown 失败 ({Path.GetFileName(filePath)}): {o1}");
 
-        var (c2, o2) = RegistryFontService.RunNative("icacls.exe", new[] { filePath, "/grant", "*S-1-5-18:(F)", "*S-1-5-32-544:(F)" });
+        var icaclsArgs = new List<string> { filePath, "/grant" };
+        icaclsArgs.AddRange(RequiredBootGrantArgs);
+        var (c2, o2) = RegistryFontService.RunNative("icacls.exe", icaclsArgs);
         if (c2 != 0) throw new InvalidOperationException($"icacls 授权失败 ({Path.GetFileName(filePath)}): {o2}");
+    }
+
+    /// <summary>
+    /// Prepares a staged replacement or restored font file BEFORE scheduling MoveFileEx into C:\Windows\Fonts.
+    /// Grants all Windows 11 boot/UMFD/AppContainer/FontCache read SIDs and verifies them fail-closed.
+    /// </summary>
+    public void PrepareStagedFontForBootMove(string stagedFilePath)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        if (!File.Exists(stagedFilePath))
+            throw new FileNotFoundException("待部署暂存字体不存在，中止操作。", stagedFilePath);
+
+        PrepareFileForReplacement(stagedFilePath);
+        VerifyBootReadableAcl(stagedFilePath);
+    }
+
+    /// <summary>
+    /// Fail-closed verification that a font file grants Read access to SYSTEM, Users, LocalService,
+    /// ALL APPLICATION PACKAGES, and ALL RESTRICTED APPLICATION PACKAGES before MoveFileEx is scheduled.
+    /// </summary>
+    public void VerifyBootReadableAcl(string filePath)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var (code, sddlOut) = RegistryFontService.RunNative("powershell.exe", new[]
+        {
+            "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+            $"(Get-Acl -LiteralPath '{filePath.Replace("'", "''")}').GetSecurityDescriptorSddlForm('Access')"
+        });
+
+        if (code != 0 || string.IsNullOrWhiteSpace(sddlOut))
+            throw new InvalidOperationException($"无法校验字体文件 ACL（安全中止）: {Path.GetFileName(filePath)}");
+
+        // In SDDL: SY = S-1-5-18, BA = S-1-5-32-544, BU = S-1-5-32-545, LS = S-1-5-19, AC = S-1-15-2-1, S-1-15-2-2
+        string[] requiredTokens = { ";SY)", ";BA)", ";BU)", ";LS)", ";AC)", ";S-1-15-2-2)" };
+        var missing = requiredTokens.Where(t => !sddlOut.Contains(t, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (missing.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"字体文件 {Path.GetFileName(filePath)} 缺少开机必需的 ACL 权限项 ({string.Join(", ", missing)})，已安全中止部署以防系统无法启动。");
+        }
     }
 
     /// <summary>
@@ -41,7 +103,6 @@ public sealed class AclAndCacheService
         if (fileList.Count == 0 || !File.Exists(ReferenceFontPath))
             return (0, warnings);
 
-        // Using PowerShell Get-Acl | Set-Acl preserves TrustedInstaller owner & protected ALL APPLICATION PACKAGES ACEs in one atomic step.
         string tempList = Path.Combine(Path.GetTempPath(), $"wfs_acl_{Guid.NewGuid():N}.txt");
         File.WriteAllLines(tempList, fileList);
         try

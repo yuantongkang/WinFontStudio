@@ -148,8 +148,9 @@ public sealed class FontPackageGenerator
                 {
                     var spec = target.Faces[0];
                     var sfnt = await ResolveWeightFontAsync(spec.EffectiveInstanceWeight, target.CustomSourceFilePath);
-                    sfnt.ApplyFaceSpec(spec, keepVariableTables: sfnt.IsVariable);
+                    sfnt.ApplyFaceSpec(spec, keepVariableTables: false);
                     sfnt.SaveToFile(outPath);
+                    SfntFont.ValidateFontFile(outPath);
                     generatedFiles.Add(MakeRecord(target.FileName, "single", outPath, isAdded: false, target.RegistryValueName));
                     break;
                 }
@@ -160,10 +161,11 @@ public sealed class FontPackageGenerator
                     foreach (var spec in target.Faces)
                     {
                         var sfnt = await ResolveWeightFontAsync(spec.EffectiveInstanceWeight, target.CustomSourceFilePath);
-                        sfnt.ApplyFaceSpec(spec, keepVariableTables: sfnt.IsVariable);
+                        sfnt.ApplyFaceSpec(spec, keepVariableTables: false);
                         faces.Add(sfnt);
                     }
                     TtcBuilder.BuildToFile(faces, outPath);
+                    SfntFont.ValidateFontFile(outPath);
                     generatedFiles.Add(MakeRecord(target.FileName, "ttc", outPath, isAdded: false, target.RegistryValueName));
                     break;
                 }
@@ -175,6 +177,7 @@ public sealed class FontPackageGenerator
                     var sfnt = SfntFont.LoadFromFile(target.CustomSourceFilePath ?? primarySource.FilePath);
                     sfnt.ApplyFaceSpec(spec, keepVariableTables: sfnt.IsVariable);
                     sfnt.SaveToFile(outPath);
+                    SfntFont.ValidateFontFile(outPath);
                     bool isAdded = target.Action == TargetActionKind.AddVariable;
                     generatedFiles.Add(MakeRecord(target.FileName, "variable", outPath, isAdded, target.RegistryValueName));
                     if (isAdded && !string.IsNullOrWhiteSpace(target.RegistryValueName))
@@ -247,6 +250,7 @@ public sealed class FontPackageGenerator
             echo Detected Windows partition: %WIN_DRIVE%\Windows\Fonts
             xcopy "%SRC%*.ttf" "%WIN_DRIVE%\Windows\Fonts\" /Y /H /R
             xcopy "%SRC%*.ttc" "%WIN_DRIVE%\Windows\Fonts\" /Y /H /R
+            icacls "%WIN_DRIVE%\Windows\Fonts\*.tt*" /grant "*S-1-5-18:(F)" "*S-1-5-32-544:(F)" "*S-1-5-32-545:(RX)" "*S-1-5-19:(RX)" "*S-1-15-2-1:(RX)" "*S-1-15-2-2:(RX)"
             del /F /Q "%WIN_DRIVE%\Windows\System32\FNTCACHE.DAT" 2>nul
             del /F /Q "%WIN_DRIVE%\Windows\ServiceProfiles\LocalService\AppData\Local\FontCache\*.*" 2>nul
             echo.

@@ -80,6 +80,19 @@ public sealed class DeploymentEngine
         snapshot.Generated = package.GeneratedFiles;
         snapshot.AddedRegistryValues = package.RegistryValuesToAdd;
 
+        // Step 3.5: Fail-closed pre-flight validation & boot-safe ACL preparation BEFORE mutating any registry key!
+        progress?.Report(new OperationProgress(66, "校验字体与开机权限", "正在逐文件验证字体结构并授予 Windows 11 开机/UMFD 必需读权限..."));
+        foreach (var gen in package.GeneratedFiles)
+        {
+            ct.ThrowIfCancellationRequested();
+            string src = Path.Combine(stageDir, gen.FileName);
+            WinFontStudio.Core.OpenType.SfntFont.ValidateFontFile(src);
+            if (OperatingSystem.IsWindows())
+            {
+                _acl.PrepareStagedFontForBootMove(src);
+            }
+        }
+
         // Step 4: Update Registry (Fonts, FontLink, FontSubstitutes, WindowMetrics)
         progress?.Report(new OperationProgress(68, "更新注册表", "正在更新 HKLM\\...\\Fonts 注册表项..."));
         var removedReg = _registry.ApplyFontsRegistryChanges(
@@ -146,7 +159,7 @@ public sealed class DeploymentEngine
                     string dst = Path.Combine(AclAndCacheService.WindowsFontsDir, gen.FileName);
 
                     if (File.Exists(dst)) _acl.PrepareFileForReplacement(dst);
-                    _acl.PrepareFileForReplacement(src);
+                    _acl.PrepareStagedFontForBootMove(src);
 
                     if (options.ExecutionMode == ExecutionMode.HotSwapWithBootFallback && TryHotReplace(src, dst))
                     {

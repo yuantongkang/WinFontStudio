@@ -336,7 +336,7 @@ public sealed class BackupRestoreService
             {
                 string dst = Path.Combine(AclAndCacheService.WindowsFontsDir, rec.FileName);
                 if (File.Exists(dst)) _acl.PrepareFileForReplacement(dst);
-                _acl.PrepareFileForReplacement(staged);
+                _acl.PrepareStagedFontForBootMove(staged);
                 ScheduleBootMove(staged, dst, replaceExisting: true);
             }
         }
@@ -457,7 +457,7 @@ public sealed class BackupRestoreService
                     & icacls.exe $dst /grant '*S-1-5-18:(F)' '*S-1-5-32-544:(F)' | Out-Null
                 }
                 & takeown.exe /f $staged /a | Out-Null
-                & icacls.exe $staged /grant '*S-1-5-18:(F)' '*S-1-5-32-544:(F)' | Out-Null
+                & icacls.exe $staged /grant '*S-1-5-18:(F)' '*S-1-5-32-544:(F)' '*S-1-5-32-545:(RX)' '*S-1-5-19:(RX)' '*S-1-15-2-1:(RX)' '*S-1-15-2-2:(RX)' | Out-Null
                 [void][WfsEmergencyMove]::MoveFileEx($staged, $dst, 5)
             }
 
@@ -495,6 +495,8 @@ public sealed class BackupRestoreService
             echo Detected Windows partition: %WIN_DRIVE%\Windows\Fonts
             echo Restoring backup fonts from: %SRC%
             xcopy "%SRC%\*.*" "%WIN_DRIVE%\Windows\Fonts\" /Y /H /R
+            del /F /Q "%WIN_DRIVE%\Windows\Fonts\SegUIVarSmall.ttf" "%WIN_DRIVE%\Windows\Fonts\SegUIVarText.ttf" "%WIN_DRIVE%\Windows\Fonts\SegUIVarDisplay.ttf" 2>nul
+            icacls "%WIN_DRIVE%\Windows\Fonts\*.tt*" /grant "*S-1-5-18:(F)" "*S-1-5-32-544:(F)" "*S-1-5-32-545:(RX)" "*S-1-5-19:(RX)" "*S-1-15-2-1:(RX)" "*S-1-15-2-2:(RX)"
             del /F /Q "%WIN_DRIVE%\Windows\System32\FNTCACHE.DAT" 2>nul
             del /F /Q "%WIN_DRIVE%\Windows\ServiceProfiles\LocalService\AppData\Local\FontCache\*.*" 2>nul
             echo.

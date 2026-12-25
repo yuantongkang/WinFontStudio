@@ -113,15 +113,58 @@ public sealed class SfntFont
 
         if (!preserveVar)
         {
-            // When the source was already static-instanced (or pure static), ensure no dangling STAT/var tables
-            if (!Tables.ContainsKey("gvar"))
+            // Always strip OpenType variation tables for static single/TTC slots so we never emit a
+            // malformed hybrid font with mismatched fvar default weight vs OS/2/head Bold/Light flags.
+            // TrueType VF glyf already stores valid default-instance outlines.
+            Tables.Remove("fvar");
+            Tables.Remove("gvar");
+            Tables.Remove("STAT");
+            Tables.Remove("avar");
+            Tables.Remove("cvar");
+            Tables.Remove("HVAR");
+            Tables.Remove("MVAR");
+            Tables.Remove("VVAR");
+        }
+    }
+
+    /// <summary>
+    /// Validates a generated TTF/TTC file before deployment (SFNT/TTC header, required tables,
+    /// OS/2 v3 flag legality, and whole-file head checksum 0xB1B0AFBA for single TTFs).
+    /// </summary>
+    public static void ValidateFontFile(string filePath)
+    {
+        byte[] data = File.ReadAllBytes(filePath);
+        if (data.Length < 64)
+            throw new InvalidDataException($"生成的字体文件过小或已损坏: {Path.GetFileName(filePath)}");
+
+        string magic = BigEndianIO.ReadTag(data, 0);
+        int faceCount = magic == "ttcf" ? checked((int)BigEndianIO.ReadUInt32(data, 8)) : 1;
+        if (faceCount <= 0)
+            throw new InvalidDataException($"无效的字体文件 face 数量: {Path.GetFileName(filePath)}");
+
+        if (magic != "ttcf")
+        {
+            uint checksum = BigEndianIO.ComputeTableChecksum(data);
+            if (checksum != 0xB1B0AFBAu)
+                throw new InvalidDataException($"字体校验和异常 ({checksum:X8} != B1B0AFBA): {Path.GetFileName(filePath)}");
+        }
+
+        for (int i = 0; i < faceCount; i++)
+        {
+            var face = LoadFromBytes(data, i);
+            foreach (string req in new[] { "head", "name", "cmap", "OS/2" })
             {
-                Tables.Remove("fvar");
-                Tables.Remove("STAT");
-                Tables.Remove("avar");
-                Tables.Remove("cvar");
-                Tables.Remove("HVAR");
-                Tables.Remove("MVAR");
+                if (!face.Tables.ContainsKey(req))
+                    throw new InvalidDataException($"字体缺少必需表 '{req}': {Path.GetFileName(filePath)}");
+            }
+
+            byte[] os2 = face.Tables["OS/2"];
+            if (os2.Length >= 64)
+            {
+                ushort ver = BigEndianIO.ReadUInt16(os2, 0);
+                ushort fsSel = BigEndianIO.ReadUInt16(os2, 62);
+                if (ver < 4 && (fsSel & 0x0380) != 0)
+                    throw new InvalidDataException($"OS/2 v{ver} 含有仅 v4+ 合法的 fsSelection 位 ({fsSel:X4}): {Path.GetFileName(filePath)}");
             }
         }
     }
