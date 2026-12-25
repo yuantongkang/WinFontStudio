@@ -10,6 +10,5 @@
 
   <ItemGroup>
     <Compile Include="..\..\src\Shared\PayloadCompression\**\*.cs" Link="Shared\%(RecursiveDir)%(Filename)%(Extension)" />
-    <Compile Include="LzmaEncoder\**\*.cs" Link="LzmaEncoder\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>
