@@ -28,37 +28,19 @@ jobs:
         run: dotnet test tests/WinFontStudio.Core.Tests/WinFontStudio.Core.Tests.csproj -c Release --verbosity normal
 
   build:
-    name: Build (${{ matrix.rid }} · ${{ matrix.flavor }})
+    name: Build Single-File EXE (${{ matrix.rid }})
     needs: test
-    runs-on: windows-latest
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - rid: win-x64
             platform: x64
-            flavor: portable
-            self_contained: true
-            wasdk_self_contained: true
-            trimmed: true
-          - rid: win-x64
-            platform: x64
-            flavor: lite
-            self_contained: false
-            wasdk_self_contained: false
-            trimmed: false
+            runner: windows-latest
           - rid: win-arm64
             platform: ARM64
-            flavor: portable
-            self_contained: true
-            wasdk_self_contained: true
-            trimmed: true
-          - rid: win-arm64
-            platform: ARM64
-            flavor: lite
-            self_contained: false
-            wasdk_self_contained: false
-            trimmed: false
+            runner: windows-11-arm
 
     steps:
       - name: Checkout
@@ -69,36 +51,36 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - name: Restore NuGet Packages
+      - name: Restore WinUI 3 App
         run: >
           dotnet restore src/WinFontStudio.App/WinFontStudio.App.csproj
           -r ${{ matrix.rid }}
           -p:Platform=${{ matrix.platform }}
-          -p:SelfContained=${{ matrix.self_contained }}
-          -p:WindowsAppSDKSelfContained=${{ matrix.wasdk_self_contained }}
+          -p:SelfContained=true
+          -p:WindowsAppSDKSelfContained=true
 
-      - name: Publish WinUI 3 (${{ matrix.flavor }})
+      - name: Publish WinUI 3 Portable Payload
         run: >
           dotnet publish src/WinFontStudio.App/WinFontStudio.App.csproj
           -c Release
           -r ${{ matrix.rid }}
           -p:Platform=${{ matrix.platform }}
           -p:WindowsPackageType=None
-          -p:SelfContained=${{ matrix.self_contained }}
-          -p:WindowsAppSDKSelfContained=${{ matrix.wasdk_self_contained }}
-          -p:PublishTrimmed=${{ matrix.trimmed }}
+          -p:SelfContained=true
+          -p:WindowsAppSDKSelfContained=true
+          -p:PublishTrimmed=true
           -p:TrimMode=partial
           -p:DebugType=none
           -p:DebugSymbols=false
           -p:GenerateAppxPackageOnBuild=false
           -p:PublishReadyToRun=false
-          -o artifacts/WinFontStudio-${{ matrix.rid }}-${{ matrix.flavor }}
+          -o artifacts/payload-${{ matrix.rid }}
 
-      - name: Prune Extra Locales & Package ZIP
+      - name: Verify PRI/XBF & Pack Embedded Payload
         shell: pwsh
         run: |
-          $dir = "artifacts/WinFontStudio-${{ matrix.rid }}-${{ matrix.flavor }}"
-          $zip = "artifacts/WinFontStudio-${{ matrix.rid }}-${{ matrix.flavor }}.zip"
+          $dir = "artifacts/payload-${{ matrix.rid }}"
+          $zip = (Join-Path (Get-Location) "artifacts/payload-${{ matrix.rid }}.zip")
           if (-not (Test-Path "$dir/WinFontStudio.exe")) {
             throw "Expected WinFontStudio.exe in $dir"
           }
@@ -110,27 +92,42 @@ jobs:
               throw "Missing required WinUI 3 XAML XBF in publish output: $dir/$req"
             }
           }
-          # Keep only zh-CN, zh-TW, zh-Hans, zh-Hant, en-US locale folders (prune 60+ unused MUI folders)
           $keep = @('zh-CN', 'zh-TW', 'zh-Hans', 'zh-Hant', 'en-US')
           Get-ChildItem -Path $dir -Directory | Where-Object {
             $_.Name -match '^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){1,2}$' -and ($keep -notcontains $_.Name)
           } | Remove-Item -Recurse -Force
           Get-ChildItem -Path $dir -Filter '*.pdb' -Recurse | Remove-Item -Force -ErrorAction SilentlyContinue
 
-          $rawMB = [math]::Round(((Get-ChildItem -Path $dir -File -Recurse | Measure-Object Length -Sum).Sum / 1MB), 2)
-          Compress-Archive -Path "$dir/*" -DestinationPath $zip -CompressionLevel Optimal -Force
+          Compress-Archive -Path "$dir/*" -DestinationPath $zip -CompressionLevel SmallestSize -Force
           $zipMB = [math]::Round(((Get-Item $zip).Length / 1MB), 2)
-          $hash = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  WinFontStudio-${{ matrix.rid }}-${{ matrix.flavor }}.zip" | Set-Content -Path "artifacts/WinFontStudio-${{ matrix.rid }}-${{ matrix.flavor }}.sha256" -Encoding UTF8
-          Write-Host "Packaged WinFontStudio-${{ matrix.rid }}-${{ matrix.flavor }}.zip : raw=${rawMB} MB -> zip=${zipMB} MB"
+          Write-Host "Payload packed: $zip (${zipMB} MB)"
 
-      - name: Upload Build Artifact
+      - name: Build NativeAOT Single-File EXE
+        shell: pwsh
+        run: |
+          $zip = (Join-Path (Get-Location) "artifacts/payload-${{ matrix.rid }}.zip")
+          $outDir = "artifacts/launcher-${{ matrix.rid }}"
+          dotnet publish src/WinFontStudio.Launcher/WinFontStudio.Launcher.csproj `
+            -c Release `
+            -r ${{ matrix.rid }} `
+            -p:PublishAot=true `
+            -p:PayloadZipPath="$zip" `
+            -o "$outDir"
+
+          $finalExe = "artifacts/WinFontStudio-${{ matrix.rid }}.exe"
+          Copy-Item -LiteralPath "$outDir/WinFontStudio.exe" -Destination $finalExe -Force
+          $exeMB = [math]::Round(((Get-Item $finalExe).Length / 1MB), 2)
+          $hash = (Get-FileHash -Path $finalExe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  WinFontStudio-${{ matrix.rid }}.exe" | Set-Content -Path "artifacts/WinFontStudio-${{ matrix.rid }}.sha256" -Encoding UTF8
+          Write-Host "Single-file EXE ready: $finalExe (${exeMB} MB)"
+
+      - name: Upload Single-File EXE Artifact
         uses: actions/upload-artifact@v7
         with:
-          name: WinFontStudio-${{ matrix.rid }}-${{ matrix.flavor }}
+          name: WinFontStudio-${{ matrix.rid }}
           path: |
-            artifacts/WinFontStudio-${{ matrix.rid }}-${{ matrix.flavor }}.zip
-            artifacts/WinFontStudio-${{ matrix.rid }}-${{ matrix.flavor }}.sha256
+            artifacts/WinFontStudio-${{ matrix.rid }}.exe
+            artifacts/WinFontStudio-${{ matrix.rid }}.sha256
           if-no-files-found: error
 
   release:
@@ -151,7 +148,7 @@ jobs:
         run: |
           TAG="${GITHUB_REF#refs/tags/}"
           cat dist/*.sha256 > dist/SHA256SUMS.txt
-          gh release create "$TAG" dist/*.zip dist/SHA256SUMS.txt \
+          gh release create "$TAG" dist/*.exe dist/SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" \
             --title "WinFont Studio $TAG" \
             --generate-notes
