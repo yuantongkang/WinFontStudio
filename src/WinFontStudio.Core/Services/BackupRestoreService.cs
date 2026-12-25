@@ -51,7 +51,7 @@ public sealed class BackupRestoreService
 
         if (File.Exists(manifestPath))
         {
-            var existing = JsonSerializer.Deserialize<BackupManifest>(await File.ReadAllTextAsync(manifestPath, ct));
+            var existing = JsonSerializer.Deserialize(await File.ReadAllTextAsync(manifestPath, ct), WinFontStudioJsonContext.Default.BackupManifest);
             if (existing != null) return existing;
         }
 
@@ -177,7 +177,7 @@ public sealed class BackupRestoreService
     {
         Directory.CreateDirectory(manifest.BackupDirectory);
         string path = Path.Combine(manifest.BackupDirectory, "manifest.json");
-        string json = JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true });
+        string json = JsonSerializer.Serialize(manifest, WinFontStudioJsonContext.Default.BackupManifest);
         await File.WriteAllTextAsync(path, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true), ct);
     }
 
@@ -193,7 +193,7 @@ public sealed class BackupRestoreService
             if (!File.Exists(mf)) continue;
             try
             {
-                var m = JsonSerializer.Deserialize<BackupManifest>(File.ReadAllText(mf));
+                var m = JsonSerializer.Deserialize(File.ReadAllText(mf), WinFontStudioJsonContext.Default.BackupManifest);
                 if (m != null)
                 {
                     m.BackupDirectory = dir;
@@ -386,7 +386,7 @@ public sealed class BackupRestoreService
             throw new InvalidDataException("导入的 ZIP 压缩包不是有效的 WinFontStudio 备份（缺少 manifest.json）。");
         }
 
-        var manifest = JsonSerializer.Deserialize<BackupManifest>(await File.ReadAllTextAsync(mfPath, ct))
+        var manifest = JsonSerializer.Deserialize(await File.ReadAllTextAsync(mfPath, ct), WinFontStudioJsonContext.Default.BackupManifest)
             ?? throw new InvalidDataException("无法解析备份清单 manifest.json。");
 
         manifest.Id = importId;

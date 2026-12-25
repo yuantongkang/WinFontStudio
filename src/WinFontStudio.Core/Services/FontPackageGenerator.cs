@@ -220,7 +220,7 @@ public sealed class FontPackageGenerator
             RegistryValuesToAdd = regAdd
         };
 
-        var json = JsonSerializer.Serialize(result, new JsonSerializerOptions { WriteIndented = true });
+        var json = JsonSerializer.Serialize(result, WinFontStudioJsonContext.Default.GeneratedPackageResult);
         await File.WriteAllTextAsync(result.ManifestPath, json, ct);
 
         // Also emit a WinRE-Apply.cmd script inside the generated font pack for Advanced Startup / Recovery CMD deployment

@@ -4,7 +4,10 @@
 
 ## 下载
 
-前往 [Releases](https://github.com/yuantongkang/WinFontStudio/releases) 下载对应架构的压缩包（`WinFontStudio-win-x64.zip` 或 `WinFontStudio-win-arm64.zip`），解压后运行 `WinFontStudio.exe` 即可（内置运行库，免安装）。
+前往 [Releases](https://github.com/yuantongkang/WinFontStudio/releases) 按需选择下载：
+
+- **`WinFontStudio-win-x64-portable.zip`（推荐 · 免安装绿色版）**：已内置精简运行时，解压即运行 `WinFontStudio.exe`（ARM64 设备选 `win-arm64-portable.zip`）。
+- **`WinFontStudio-win-x64-lite.zip`（超轻量版）**：体积仅几 MB，适合系统已安装 .NET 10 Desktop Runtime 与 Windows App Runtime 的机器。
 
 ## 功能概览
 
