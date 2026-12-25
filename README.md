@@ -4,10 +4,22 @@
 
 ## 下载
 
+### 方式一：一行命令直接下载并启动（推荐 · 免去浏览器「解除锁定」弹窗）
+
+在 Windows 终端（PowerShell）中粘贴回车，自动识别架构下载最新版单文件 `WinFontStudio.exe` 到下载目录并立即启动：
+
+```powershell
+irm https://raw.githubusercontent.com/yuantongkang/WinFontStudio/main/scripts/install.ps1 | iex
+```
+
+### 方式二：直接下载单文件 `.exe`
+
 前往 [Releases](https://github.com/yuantongkang/WinFontStudio/releases) 直接下载单个可执行文件，**无需解压、无需安装运行库，双击即用**：
 
 - **`WinFontStudio-win-x64.exe`**：常规 Intel / AMD Windows 11 电脑（推荐）
 - **`WinFontStudio-win-arm64.exe`**：ARM64 Windows 11 设备
+
+> 提示：因个人开源项目未购买商业代码签名证书，通过浏览器下载后首次双击可能触发 Windows SmartScreen 提示，点「更多信息 → 仍要运行」即可；若遇到系统 SmartScreen 弹窗异常，使用上方方式一或右键文件「属性 → 勾选解除锁定」即可正常打开。
 
 ## 功能概览
 

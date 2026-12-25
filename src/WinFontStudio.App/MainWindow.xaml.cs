@@ -1,6 +1,7 @@
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics;
 using WinFontStudio.App.Pages;
 
@@ -19,6 +20,15 @@ public sealed partial class MainWindow : Window
         try
         {
             AppWindow.Resize(new SizeInt32(1260, 840));
+            string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "WinFontStudio.ico");
+            if (File.Exists(iconPath))
+            {
+                AppWindow.SetIcon(iconPath);
+                AppTitleBar.IconSource = new ImageIconSource
+                {
+                    ImageSource = new BitmapImage(new Uri(iconPath))
+                };
+            }
         }
         catch { /* ignore if unsupported */ }
 

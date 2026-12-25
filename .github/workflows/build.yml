@@ -87,9 +87,9 @@ jobs:
           if (-not ((Test-Path "$dir/resources.pri") -or (Test-Path "$dir/WinFontStudio.pri"))) {
             throw "Missing required WinUI 3 app PRI (resources.pri or WinFontStudio.pri) in $dir"
           }
-          foreach ($req in @('App.xbf', 'MainWindow.xbf', 'Pages/ReplacePage.xbf')) {
+          foreach ($req in @('App.xbf', 'MainWindow.xbf', 'Pages/ReplacePage.xbf', 'Assets/WinFontStudio.ico')) {
             if (-not (Test-Path "$dir/$req")) {
-              throw "Missing required WinUI 3 XAML XBF in publish output: $dir/$req"
+              throw "Missing required WinUI 3 asset in publish output: $dir/$req"
             }
           }
           $keep = @('zh-CN', 'zh-TW', 'zh-Hans', 'zh-Hant', 'en-US')

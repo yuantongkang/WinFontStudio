@@ -27,15 +27,16 @@ public sealed partial class AclAndCacheService
         "*S-1-15-2-2:(RX)"    // ALL RESTRICTED APPLICATION PACKAGES (sandboxed UMFD / Shell)
     };
 
-    private static readonly (string Sid, FileSystemRights Rights)[] RequiredBootAclRules =
-    {
+    [SupportedOSPlatform("windows")]
+    private static (string Sid, FileSystemRights Rights)[] GetRequiredBootAclRules() =>
+    [
         ("S-1-5-18", FileSystemRights.FullControl),
         ("S-1-5-32-544", FileSystemRights.FullControl),
         ("S-1-5-32-545", FileSystemRights.ReadAndExecute),
         ("S-1-5-19", FileSystemRights.ReadAndExecute),
         ("S-1-15-2-1", FileSystemRights.ReadAndExecute),
         ("S-1-15-2-2", FileSystemRights.ReadAndExecute)
-    };
+    ];
 
     private static bool _privilegesEnabled;
 
@@ -96,7 +97,7 @@ public sealed partial class AclAndCacheService
         AuthorizationRuleCollection rules = security.GetAccessRules(includeExplicit: true, includeInherited: true, typeof(SecurityIdentifier));
 
         var missing = new List<string>();
-        foreach (var (sidStr, requiredRights) in RequiredBootAclRules)
+        foreach (var (sidStr, requiredRights) in GetRequiredBootAclRules())
         {
             var expectedSid = new SecurityIdentifier(sidStr);
             bool hasAllow = false;
@@ -139,7 +140,7 @@ public sealed partial class AclAndCacheService
             }
 
             FileSecurity dacl = fi.GetAccessControl(AccessControlSections.Access);
-            foreach (var (sidStr, rights) in RequiredBootAclRules)
+            foreach (var (sidStr, rights) in GetRequiredBootAclRules())
             {
                 var sid = new SecurityIdentifier(sidStr);
                 dacl.AddAccessRule(new FileSystemAccessRule(sid, rights, AccessControlType.Allow));
