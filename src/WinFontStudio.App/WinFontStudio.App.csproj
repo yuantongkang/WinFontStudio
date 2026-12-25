@@ -37,4 +37,27 @@
   <ItemGroup>
     <ProjectReference Include="..\WinFontStudio.Core\WinFontStudio.Core.csproj" />
   </ItemGroup>
+
+  <!-- Workaround for microsoft/WindowsAppSDK#6720 & #6394:
+       dotnet publish omits unpackaged WinUI 3 app's .pri and compiled .xbf files on the MrtCore path -->
+  <Target Name="AddUnpackagedWinUIResourcesToPublish"
+          BeforeTargets="ComputeResolvedFilesToPublishList"
+          DependsOnTargets="Build">
+    <ItemGroup>
+      <_UnpackagedAppPri Include="$(ProjectPriFullPath)" Condition="'$(ProjectPriFullPath)' != '' and Exists('$(ProjectPriFullPath)')" />
+      <_UnpackagedAppPri Include="$(OutDir)resources.pri" Condition="Exists('$(OutDir)resources.pri')" />
+      <_UnpackagedAppPri Include="$(OutDir)$(AssemblyName).pri" Condition="Exists('$(OutDir)$(AssemblyName).pri')" />
+      <_UnpackagedXbfFiles Include="$(OutDir)**\*.xbf" />
+      <ResolvedFileToPublish Remove="@(_UnpackagedAppPri)" />
+      <ResolvedFileToPublish Remove="@(_UnpackagedXbfFiles)" />
+      <ResolvedFileToPublish Include="@(_UnpackagedAppPri->Distinct())">
+        <RelativePath>%(Filename)%(Extension)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+      <ResolvedFileToPublish Include="@(_UnpackagedXbfFiles)">
+        <RelativePath>%(RecursiveDir)%(Filename)%(Extension)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
 </Project>
