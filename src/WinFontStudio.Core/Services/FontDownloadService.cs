@@ -56,16 +56,22 @@ public sealed class FontDownloadService
         {
             byte[] buffer = new byte[81920];
             long received = 0;
+            long lastReportTick = 0;
             int read;
             while ((read = await src.ReadAsync(buffer, ct)) > 0)
             {
                 await dst.WriteAsync(buffer.AsMemory(0, read), ct);
                 received += read;
-                double pct = totalBytes > 0 ? 5 + (received * 75.0 / totalBytes) : 45;
-                string sizeText = totalBytes > 0
-                    ? $"{received / (1024.0 * 1024.0):F1} / {totalBytes / (1024.0 * 1024.0):F1} MB"
-                    : $"{received / (1024.0 * 1024.0):F1} MB";
-                progress?.Report(new OperationProgress(pct, "下载字体", $"已下载 {sizeText}"));
+                long now = Environment.TickCount64;
+                if (now - lastReportTick >= 150 || (totalBytes > 0 && received >= totalBytes))
+                {
+                    lastReportTick = now;
+                    double pct = totalBytes > 0 ? 5 + (received * 75.0 / totalBytes) : 45;
+                    string sizeText = totalBytes > 0
+                        ? $"{received / (1024.0 * 1024.0):F1} / {totalBytes / (1024.0 * 1024.0):F1} MB"
+                        : $"{received / (1024.0 * 1024.0):F1} MB";
+                    progress?.Report(new OperationProgress(pct, "下载字体", $"已下载 {sizeText}"));
+                }
             }
         }
 

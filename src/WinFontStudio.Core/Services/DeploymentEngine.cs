@@ -171,7 +171,7 @@ public sealed class DeploymentEngine
                     string dst = Path.Combine(AclAndCacheService.WindowsFontsDir, gen.FileName);
 
                     if (File.Exists(dst)) _acl.PrepareFileForReplacement(dst);
-                    _acl.PrepareStagedFontForBootMove(src);
+                    // Staged file ACL was already prepared & verified fail-closed in Step 3.5!
 
                     if (options.ExecutionMode == ExecutionMode.HotSwapWithBootFallback && TryHotReplace(src, dst))
                     {

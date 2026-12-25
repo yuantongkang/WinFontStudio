@@ -163,12 +163,23 @@
                         <Button x:Name="BtnDeploy" Content="一键备份并彻底部署替换" Style="{StaticResource AccentButtonStyle}" Click="Deploy_Click" />
                         <Button x:Name="BtnExportPack" Content="仅导出独立替换包（FontsReplace 模式）" Click="ExportPackage_Click" />
                         <Button x:Name="BtnCustomizeTargets" Content="精细查看/自定义字体清单" Click="OpenTargets_Click" />
-                        <Button x:Name="BtnRebootNow" Content="立即重启使字体生效" Visibility="Collapsed" Click="RebootNow_Click" />
+                        <Button x:Name="BtnCancelTask" Content="取消任务" Visibility="Collapsed" Click="CancelTask_Click" />
+                        <Button x:Name="BtnRebootNow" Content="立即重启使字体生效" Visibility="Collapsed" Style="{StaticResource AccentButtonStyle}" Click="RebootNow_Click" />
                     </StackPanel>
 
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <ProgressRing x:Name="TaskProgressRing" Grid.Column="0" Width="18" Height="18" IsActive="False" Visibility="Collapsed" VerticalAlignment="Center" />
+                        <TextBlock x:Name="TaskStageText" Grid.Column="1" Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="TaskPercentText" Grid.Column="2" Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                    </Grid>
                     <ProgressBar x:Name="TaskProgressBar" Minimum="0" Maximum="100" Value="0" Visibility="Collapsed" />
-                    <TextBlock x:Name="TaskStageText" Style="{StaticResource CaptionTextBlockStyle}"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
 
                     <TextBox
                         x:Name="LogBox"

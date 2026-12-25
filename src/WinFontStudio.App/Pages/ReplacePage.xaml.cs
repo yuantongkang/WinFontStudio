@@ -18,6 +18,9 @@ public sealed partial class ReplacePage : Page
     private readonly AclAndCacheService _acl = new();
     private bool _isBusy;
     private readonly bool _isInitialized;
+    private CancellationTokenSource? _cts;
+    private readonly Queue<string> _logLines = new();
+    private string _lastLoggedStage = string.Empty;
 
     public ReplacePage()
     {
@@ -81,11 +84,11 @@ public sealed partial class ReplacePage : Page
         var preset = SystemFontCatalog.OnlinePresets.FirstOrDefault(p => p.Id == id);
         if (preset == null) return;
 
-        await RunBusyAsync(async progress =>
+        await RunBusyAsync(async (progress, ct) =>
         {
             string cacheRoot = Path.Combine(AppState.Current.Options.OutputDataRoot, "Downloads");
             AppendLog($"开始下载内置字体：{preset.DisplayName} ({preset.DownloadUrl})");
-            var bundle = await _downloader.DownloadPresetAsync(preset, cacheRoot, progress);
+            var bundle = await _downloader.DownloadPresetAsync(preset, cacheRoot, progress, ct);
             AppState.Current.SetLoadedFontBundle(bundle.PrimaryFont, bundle.AdditionalWeights);
             RefreshLoadedFontUi();
             ShowBanner(InfoBarSeverity.Success, "字体下载并解析成功",
@@ -103,11 +106,11 @@ public sealed partial class ReplacePage : Page
             return;
         }
 
-        await RunBusyAsync(async progress =>
+        await RunBusyAsync(async (progress, ct) =>
         {
             string cacheDir = Path.Combine(AppState.Current.Options.OutputDataRoot, "Downloads", $"custom-{DateTime.Now:HHmmss}");
             AppendLog($"开始下载自定义链接：{url}");
-            var bundle = await _downloader.DownloadAndLoadBundleAsync(url, cacheDir, null, null, progress);
+            var bundle = await _downloader.DownloadAndLoadBundleAsync(url, cacheDir, null, null, progress, ct);
             AppState.Current.SetLoadedFontBundle(bundle.PrimaryFont, bundle.AdditionalWeights);
             RefreshLoadedFontUi();
             ShowBanner(InfoBarSeverity.Success, "自定义字体已加载", $"{bundle.PrimaryFont.FamilyName} · {bundle.PrimaryFont.FormatSummary}");
@@ -148,11 +151,11 @@ public sealed partial class ReplacePage : Page
 
     private async Task LoadLocalPathAsync(string path)
     {
-        await RunBusyAsync(async progress =>
+        await RunBusyAsync(async (progress, ct) =>
         {
             progress.Report(new OperationProgress(30, "解析本地字体", $"正在解析 {path}..."));
             string extractDir = Path.Combine(AppState.Current.Options.OutputDataRoot, "Extracted", $"local-{DateTime.Now:HHmmss}");
-            var bundle = await Task.Run(() => FontDownloadService.LoadFromPathOrZip(path, extractDir));
+            var bundle = await Task.Run(() => FontDownloadService.LoadFromPathOrZip(path, extractDir), ct);
             AppState.Current.SetLoadedFontBundle(bundle.PrimaryFont, bundle.AdditionalWeights);
             RefreshLoadedFontUi();
             progress.Report(new OperationProgress(100, "加载完成", $"已加载 {bundle.PrimaryFont.FamilyName}"));
@@ -212,14 +215,15 @@ public sealed partial class ReplacePage : Page
 
         if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
 
-        await RunBusyAsync(async progress =>
+        await RunBusyAsync(async (progress, ct) =>
         {
             var outcome = await Task.Run(() => _deployer.DeployAsync(
                 primary,
                 AppState.Current.AdditionalWeights,
                 AppState.Current.Targets,
                 AppState.Current.Options,
-                progress));
+                progress,
+                ct), ct);
 
             AppendLog(outcome.Summary);
             BtnRebootNow.Visibility = Visibility.Visible;
@@ -241,7 +245,7 @@ public sealed partial class ReplacePage : Page
         string? folder = await PickerHelper.PickFolderAsync();
         if (string.IsNullOrWhiteSpace(folder)) return;
 
-        await RunBusyAsync(async progress =>
+        await RunBusyAsync(async (progress, ct) =>
         {
             string outDir = Path.Combine(folder, $"FontPack-{FontPackageGenerator.MakeSafeFontFileName(primary.FamilyName, "")}");
             var pkg = await Task.Run(() => _generator.GeneratePackageAsync(
@@ -250,7 +254,8 @@ public sealed partial class ReplacePage : Page
                 AppState.Current.Targets,
                 AppState.Current.Options,
                 outDir,
-                progress));
+                progress,
+                ct), ct);
 
             ShowBanner(InfoBarSeverity.Success, "独立替换字体包已导出",
                 $"已生成 {pkg.GeneratedFiles.Count} 个重命名/多 Face TTC 字体到：{outDir}");
@@ -258,6 +263,13 @@ public sealed partial class ReplacePage : Page
     }
 
     private void OpenTargets_Click(object sender, RoutedEventArgs e) => App.MainWindowInstance?.NavigateTo("targets");
+
+    private void CancelTask_Click(object sender, RoutedEventArgs e)
+    {
+        _cts?.Cancel();
+        BtnCancelTask.IsEnabled = false;
+        TaskStageText.Text = "正在取消当前任务...";
+    }
 
     private async void RebootNow_Click(object sender, RoutedEventArgs e)
     {
@@ -276,24 +288,46 @@ public sealed partial class ReplacePage : Page
         }
     }
 
-    private async Task RunBusyAsync(Func<IProgress<OperationProgress>, Task> work)
+    private async Task RunBusyAsync(Func<IProgress<OperationProgress>, CancellationToken, Task> work)
     {
         _isBusy = true;
+        _lastLoggedStage = string.Empty;
+        _cts?.Dispose();
+        _cts = new CancellationTokenSource();
+
         BtnDeploy.IsEnabled = false;
         BtnExportPack.IsEnabled = false;
+        BtnCancelTask.Visibility = Visibility.Visible;
+        BtnCancelTask.IsEnabled = true;
+        TaskProgressRing.Visibility = Visibility.Visible;
+        TaskProgressRing.IsActive = true;
         TaskProgressBar.Visibility = Visibility.Visible;
         TaskProgressBar.Value = 0;
+        TaskPercentText.Text = "0%";
 
         var progress = new Progress<OperationProgress>(p =>
         {
-            TaskProgressBar.Value = Math.Clamp(p.Percent, 0, 100);
+            double pct = Math.Clamp(p.Percent, 0, 100);
+            TaskProgressBar.Value = pct;
+            TaskPercentText.Text = $"{Math.Round(pct):0}%";
             TaskStageText.Text = $"[{p.Stage}] {p.Message}";
-            AppendLog($"[{p.Stage}] {p.Message}");
+
+            // Avoid flooding TextBox on high-frequency download ticks; log stage transitions & milestones only
+            if (p.Stage != "下载字体" || _lastLoggedStage != p.Stage)
+            {
+                _lastLoggedStage = p.Stage;
+                AppendLog($"[{p.Stage}] {p.Message}");
+            }
         });
 
         try
         {
-            await work(progress);
+            await work(progress, _cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            AppendLog("[已取消] 用户中止了当前操作。");
+            ShowBanner(InfoBarSeverity.Warning, "操作已取消", "任务已安全中止。");
         }
         catch (Exception ex)
         {
@@ -305,12 +339,17 @@ public sealed partial class ReplacePage : Page
             _isBusy = false;
             BtnDeploy.IsEnabled = true;
             BtnExportPack.IsEnabled = true;
+            BtnCancelTask.Visibility = Visibility.Collapsed;
+            TaskProgressRing.IsActive = false;
+            TaskProgressRing.Visibility = Visibility.Collapsed;
         }
     }
 
     private void AppendLog(string line)
     {
-        LogBox.Text += $"[{DateTime.Now:HH:mm:ss}] {line}\r\n";
+        _logLines.Enqueue($"[{DateTime.Now:HH:mm:ss}] {line}");
+        while (_logLines.Count > 120) _logLines.Dequeue();
+        LogBox.Text = string.Join("\r\n", _logLines);
     }
 
     private void ShowBanner(InfoBarSeverity severity, string title, string message)
