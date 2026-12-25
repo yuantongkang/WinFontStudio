@@ -45,12 +45,9 @@
           DependsOnTargets="Build">
     <ItemGroup>
       <_UnpackagedAppPri Include="$(ProjectPriFullPath)" Condition="'$(ProjectPriFullPath)' != '' and Exists('$(ProjectPriFullPath)')" />
-      <_UnpackagedAppPri Include="$(OutDir)resources.pri" Condition="Exists('$(OutDir)resources.pri')" />
-      <_UnpackagedAppPri Include="$(OutDir)$(AssemblyName).pri" Condition="Exists('$(OutDir)$(AssemblyName).pri')" />
+      <_UnpackagedAppPri Include="$(OutDir)$(AssemblyName).pri" Condition="'@(_UnpackagedAppPri)' == '' and Exists('$(OutDir)$(AssemblyName).pri')" />
       <_UnpackagedXbfFiles Include="$(OutDir)**\*.xbf" />
-      <ResolvedFileToPublish Remove="@(_UnpackagedAppPri)" />
-      <ResolvedFileToPublish Remove="@(_UnpackagedXbfFiles)" />
-      <ResolvedFileToPublish Include="@(_UnpackagedAppPri->Distinct())">
+      <ResolvedFileToPublish Include="@(_UnpackagedAppPri)">
         <RelativePath>%(Filename)%(Extension)</RelativePath>
         <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
       </ResolvedFileToPublish>
