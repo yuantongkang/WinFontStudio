@@ -83,40 +83,33 @@ irm https://raw.githubusercontent.com/yuantongkang/WinFontStudio/main/scripts/in
 
 ## 字体替换技术流程
 
-```mermaid
-flowchart TD
-    A["1. 源字体加载与解析\n内置直链 / 本地 TTF·OTF·TTC·ZIP / 多字重目录"] --> B["FontInspector 解析 SFNT 表\n检测字重分布 · 可变轴 fvar · 简繁 CJK 覆盖"]
-    B --> C["2. 备份与防丢快照\n首次锁定 Golden Baseline + 本次部署独立快照\n原字体 · SHA-256 · 5 组 .reg · WinRE-Restore.cmd"]
+WinFont Studio 采用「**二进制字库重写 → 双重安全校验 → 启动前原子落盘**」的 6 阶段流程，确保在不破坏系统稳定性的前提下完成全系统替换：
 
-    C --> D["3. 纯 C# OpenType 二进制重写引擎\nCopy-on-Write 共享不可变字形表"]
-    D --> D1["重写 name 表\n英文 0x0409 + 简中 0x0804 + 繁中 0x0404\n(宋体 / 新宋体 / 微软雅黑 / 黑体 / 等线)"]
-    D --> D2["修正 OS/2 · head · post\n保障 CP936 位 18 · 剥离失效 DSIG\n静态字体剥离 fvar / gvar / STAT"]
-    D --> D3["构建双 Face 表共享 TTC\nmsyh / simsun / msjh\n+ Win11 可变字体族 SegUIVar*"]
+1. **源字体加载与解析**
+   - 从内置官方直链或本地 `.ttf / .otf / .ttc / .zip`、多字重文件夹加载源字体。
+   - 通过 `FontInspector` 解析 OpenType SFNT 表，自动识别字重分布、可变字体轴（`fvar`）以及简/繁体中文字符覆盖度。
 
-    D1 --> E
-    D2 --> E
-    D3 --> E
+2. **出厂基线锁定与独立快照备份**
+   - 首次替换前自动将原始微软系统字体与 5 组注册表项备份至 `C:\ProgramData\WinFontStudio\Backups\baseline-original\` 并锁定，防止反复换字体后丢失原版文件。
+   - 每次部署额外生成独立快照目录（含原字体、SHA-256 校验清单、5 组 `.reg`、`EmergencyRestore.ps1` 与自动识别系统盘符的 `WinRE-Restore.cmd`）。
 
-    E{"4. 开机安全双重 Fail-Closed 校验\n任一失败立即中止，不修改系统"}
-    E -- "闸门 A: 校验内核 FontAssoc\n验证 simsun.ttc 含中文族名「新宋体」\n防 win32kfull.sys 启动蓝屏" --> E1["通过"]
-    E -- "闸门 B: 进程内 6-SID ACL 授权与核验\nSYSTEM / Admins / Users / LocalService\nALL APPLICATION PACKAGES / RESTRICTED\n防 UMFD 与 FontCache 拒访" --> E2["通过"]
+3. **纯 C# OpenType 二进制重写与打包**
+   - 采用 Copy-on-Write 复用不可变字形表，大幅降低内存占用并提速打包。
+   - 重写 `name` 表（完整写入英文 `0x0409`、简体中文 `0x0804`、繁体中文 `0x0404`，保留 `宋体 / 新宋体 / 微软雅黑 / 黑体 / 等线` 等关键中文族名）。
+   - 修正 `OS/2`（含 `usWeightClass` 与 `CP936` 位 18）、`head`、`post`，剥离失效的 `DSIG` 签名；静态字体目标自动剥离可变字体表（`fvar / gvar / STAT`）。
+   - 构建表共享的双 Face `.ttc`（`msyh`、`simsun`、`msjh`），并生成 Windows 11 专属可变界面字体族（`SegUIVar` 及 `Small / Text / Display`）。
 
-    E1 --> F
-    E2 --> F
+4. **开机安全双重 Fail-Closed 校验（任一项不通过即中止，绝不修改系统）**
+   - **内核 `FontAssoc` 校验**：实时读取 `HKLM\SYSTEM\CurrentControlSet\Control\FontAssoc\Associated DefaultFonts`（简体中文系统为 `simsun.ttc` → `新宋体`），二进制验证待替换字库包含匹配中文族名，彻底防止 `win32kfull.sys` 启动阶段蓝屏。
+   - **进程内 6-SID ACL 授权与校验**：由于同分区（`C:`）`MoveFileExW` 会保留源文件的 NTFS 权限而不会继承 `C:\Windows\Fonts`，部署前通过 `SeTakeOwnershipPrivilege` + `FileSecurity` 在进程内毫秒级赋予并核验全部 6 组开机必需 SID（`SYSTEM`、`Administrators`、`Users`、`LOCAL SERVICE`、`ALL APPLICATION PACKAGES`、`ALL RESTRICTED APPLICATION PACKAGES`），避免 `fontdrvhost`（UMFD）与 `FontCache` 启动时拒访。
 
-    F["5. 原子部署与系统联动\n跳过受保护图标字体 (Fluent Icons / Emoji / Symbol)"]
-    F --> F1["写入暂存目录并登记\nMoveFileExW (DELAY_UNTIL_REBOOT)\nPendingFileRenameOperations"]
-    F --> F2["联动注册表\nFonts · FontLink · FontSubstitutes · WindowMetrics\n清理原生斜体 · 重建 FontCache"]
+5. **原子替换与系统联动**
+   - 自动跳过受保护的系统图标与符号字体（`Segoe Fluent Icons`、`Segoe MDL2 Assets`、`Segoe UI Emoji`、`Marlett`、`Symbol`），防止系统界面图标变方块。
+   - 同步更新 `Fonts`、`FontLink`、`FontSubstitutes` 与 `WindowMetrics` 注册表，清理多余原生斜体并触发字体缓存重建。
+   - 通过 `MoveFileExW(MOVEFILE_DELAY_UNTIL_REBOOT)` 写入 `PendingFileRenameOperations`，重启阶段由 Windows `SMSS` 在字库被进程锁定前完成原子落盘替换（亦支持热替换与 WinRE 离线脚本）。
 
-    F1 --> G["6. 系统重启阶段\nWindows SMSS 在字库锁定前完成原子落盘替换"]
-    F2 --> G
-    G --> H["7. 开机验收与可逆回滚\nDirectWrite (dwrite.dll) 实景探测 · SHA-256 核验\n一键还原出厂基线 / WinRE 离线恢复"]
-```
-
-**关键设计说明：**
-- **为什么不是简单改名覆盖？** Windows 11 的 GDI、DirectWrite 与内核 `win32kfull.sys` 通过字体内部 OpenType `name` 表（含 `0x0804` 简体中文族名）、`OS/2` 字符集位（CP936）和双 Face `.ttc` 索引来识别系统字体。简单改文件名无法生效，缺失 `新宋体` 中文族名甚至会导致简体中文 Windows 11 在启动阶段蓝屏。
-- **为什么同卷替换前必须预写 6 组 SID 权限？** `MoveFileExW` 在同一分区（`C:`）移动文件时会**保留源文件的 NTFS ACL** 而不会继承 `C:\Windows\Fonts` 的权限。WinFont Studio 在进程内通过 `SeTakeOwnershipPrivilege` + `FileSecurity` 毫秒级赋予并校验全部 6 组开机必需 SID，彻底避免 `fontdrvhost`（UMFD）与 `FontCache` 启动时权限拒绝。
-- **为什么需要锁定保护图标字体？** `Segoe Fluent Icons`、`Segoe MDL2 Assets`、`Segoe UI Emoji`、`Marlett`、`Symbol` 承载了窗口最小化/关闭按钮与系统设置图标，工具已强制锁定保护，绝不会被误替换导致方块乱码。
+6. **重启后验收与一键回滚**
+   - 通过原生 `dwrite.dll`（DirectWrite COM）实时探测各系统字体族当前命中的磁盘文件与 TTC Face，配合 `rstrtmgr.dll` 进程占用扫描与 SHA-256 核验，随时发现 Windows 更新回写漂移并一键还原。
 
 ## 本地源码构建
 
