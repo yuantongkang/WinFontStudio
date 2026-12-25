@@ -98,7 +98,8 @@ jobs:
           } | Remove-Item -Recurse -Force
           Get-ChildItem -Path $dir -Filter '*.pdb' -Recurse | Remove-Item -Force -ErrorAction SilentlyContinue
 
-          Compress-Archive -Path "$dir/*" -DestinationPath $zip -CompressionLevel SmallestSize -Force
+          if (Test-Path $zip) { Remove-Item $zip -Force }
+          [System.IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path $dir).Path, $zip, [System.IO.Compression.CompressionLevel]::SmallestSize, $false)
           $zipMB = [math]::Round(((Get-Item $zip).Length / 1MB), 2)
           Write-Host "Payload packed: $zip (${zipMB} MB)"
 
