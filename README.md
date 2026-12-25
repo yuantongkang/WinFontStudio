@@ -63,24 +63,36 @@ irm https://raw.githubusercontent.com/yuantongkang/WinFontStudio/main/scripts/in
 ### 6. 系统验收与高级工具（实景核对替换效果、排查占用进程与应急恢复）
 ![系统验收与高级工具](docs/screenshots/06-verify.png)
 
-## Windows 11 换系统字体，后台到底要经历哪些步骤？
+## Windows 11 换系统字体，后台到底要经历哪些步骤？（原理解析）
 
-在 Windows 11 里，**不能**简单把新字体改个文件名直接覆盖进 `C:\Windows\Fonts`，否则轻则不生效、图标变方块，重则导致无法开机。一套安全完整的系统字体替换必须依次完成以下 6 件事——WinFont Studio 会把这些步骤全部自动做完：
+在 Windows 11 里，**不能**简单把新字体改个文件名直接覆盖进 `C:\Windows\Fonts`，否则轻则不生效、图标变方块，重则导致无法开机。一套安全完整的系统字体替换，底层需要依次完成以下 6 个步骤（WinFont Studio 已全部自动处理）：
 
-1. **先备份原厂系统字体和注册表**
-   - Windows 更新或误操作后如果需要复原，必须有原版字库。软件会在首次修改前把系统原始字体完整备份并锁定，同时每次替换都会额外生成一份独立快照和开机命令行恢复脚本，万一出现异常也能离线救回。
-2. **修改字体「内部名称」并匹配不同粗细**
-   - Windows 识别字体看的是字体文件内部写着的名字（比如英文名 `Segoe UI`、`Microsoft YaHei`，以及简体中文名 `微软雅黑`、`宋体`、`新宋体`、`黑体`），而不是文件名本身。
-   - 工具会自动把你选的字体重新封装成 Windows 11 认识的各个字重和合集文件，并确保简体中文启动必需的「新宋体」名称完整保留，避免开机蓝屏。
-3. **避开系统图标和符号字体**
-   - Windows 11 的关闭按钮、设置图标、复选框、Emoji 表情都依赖专门的图标字体。如果一并替换，系统里所有图标都会变成方框乱码。工具已将这些图标字体强制锁定跳过。
-4. **给新字体补齐系统开机读取权限**
-   - 系统启动画面、任务栏和现代应用（设置、开始菜单等）在开机时是以受限系统身份读取字体的。如果直接从普通文件夹把字体移进系统目录，新文件会缺少这些系统账号的读取权限，导致开机字体加载失败。
-   - 工具会在替换前自动为每个新字体文件补齐并核验全部开机必需权限，确认无误后才继续下一步。
-5. **在系统重启前安全替换被占用的字体文件**
-   - 电脑正常运行时，系统字体正被桌面和各种程序占用，无法直接覆盖。工具会把准备好的新字体登记为「下次开机前自动替换」，同时更新相关注册表并清理旧字体缓存。重启过程中，Windows 会在进入桌面之前把新字体安全替换到位。
-6. **开机后核对效果**
-   - 重启进入桌面后，可以在软件的「验证与高级工具」页直观看到各类系统字体是否都已切换成功；以后如果 Windows 大更新把个别系统字体覆盖回微软默认，也能一键检查出来。
+1. **先备份原厂字库和字体注册表**
+   - 替换前先把 `C:\Windows\Fonts` 里的原版字体备份下来并记录 SHA-256 校验值，同时导出 5 组与字体相关的注册表项（`Fonts`、`FontLink`、`FontSubstitutes`、`WindowMetrics`、`FontAssoc`）。
+   - 首次修改会锁定一份「出厂基线」，后续每次替换还会生成独立快照和应急恢复脚本（`WinRE-Restore.cmd`），哪怕系统进不去桌面，也能在 Windows 高级启动的命令行里一键恢复。
+
+2. **修改字体文件「内部名称」并封装成 Windows 识别的格式**
+   - Windows 识别字体看的是字体文件内部的 OpenType 元数据，而不是文件名本身：
+     - **重写 `name` 表**：把目标字体的英文名（`0x0409`）、简体中文名（`0x0804`）、繁体中文名（`0x0404`）准确写成系统原名（如 `Segoe UI`、`Microsoft YaHei` / `微软雅黑`、`SimSun` / `宋体`、`NSimSun` / `新宋体`、`SimHei` / `黑体`、`DengXian` / `等线`）。
+     - **修正 `OS/2` 等元数据表**：匹配对应粗细（`usWeightClass` 100–700），确保简体中文代码页标记（`CP936`）开启，并移除修改后已失效的数字签名表（`DSIG`）；静态目标字体会剥离可变字体表（`fvar / gvar / STAT`），而 Windows 11 的可变界面字体（`SegUIVar*.ttf`）则保留可变轴。
+     - **合并 `.ttc` 字体合集**：微软雅黑（`msyh.ttc`）、宋体（`simsun.ttc`）等系统字体其实是「一个文件里打包多个字面」的 `.ttc` 合集（例如 `simsun.ttc` 同时包含 `宋体` 和 `新宋体`），工具会自动生成表共享的双字面 `.ttc`。
+
+3. **开机前安全检查（防蓝屏 & 防图标变方块）**
+   - **防止简体中文开机蓝屏**：Windows 11 启动时，系统内核会读取注册表 `HKLM\SYSTEM\CurrentControlSet\Control\FontAssoc\Associated DefaultFonts` 来加载默认关联中文字体（简体中文系统指向 `simsun.ttc` 里的 `新宋体`）。如果 `simsun.ttc` 丢失了中文族名 `新宋体`，内核在启动阶段会直接蓝屏。因此工具在动手前会逐个检查二进制文件，确认包含匹配中文族名才会继续。
+   - **锁定保护系统图标字体**：Windows 11 的窗口按钮、设置图标、复选框、Emoji 都依赖专门的图标字体（`Segoe Fluent Icons`、`Segoe MDL2 Assets`、`Segoe UI Emoji`、`Marlett`、`Symbol`），工具会强制跳过这些文件，避免界面图标全部变成方框。
+
+4. **给新字体补齐系统开机读取权限（NTFS ACL）**
+   - 这是 Windows 换字体最容易踩的坑：**在同一个盘（`C:`）内移动或重命名文件时，新文件会保留它原来的 NTFS 权限，而不会自动继承 `C:\Windows\Fonts` 的权限**。
+   - 开机阶段，字体渲染进程（`fontdrvhost`）和字体缓存服务（`FontCache`）运行在受限系统账号下，如果新字体缺少它们的读取权限，就会开机加载失败。
+   - 因此在替换前，工具会自动为每个待部署字体写入并核验全部 6 组开机必需权限：`SYSTEM`、`Administrators`、`Users`、`LOCAL SERVICE`、`ALL APPLICATION PACKAGES`（`S-1-15-2-1`）和 `ALL RESTRICTED APPLICATION PACKAGES`（`S-1-15-2-2`）。
+
+5. **绕过文件占用，在系统重启前完成原子替换**
+   - 电脑正常运行时，系统字体正被桌面和各种软件锁住，无法直接覆盖。
+   - 标准做法是调用 Windows API `MoveFileExW(..., MOVEFILE_DELAY_UNTIL_REBOOT)`，把「暂存新字体 → `C:\Windows\Fonts\目标字体`」登记到注册表 `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\PendingFileRenameOperations`。
+   - 同时同步更新 `Fonts`、`FontLink`、`FontSubstitutes`、`WindowMetrics` 注册表，清理多余原生斜体，并清空旧的 `FontCache` 字体缓存。下次重启时，Windows 会话管理器（`SMSS`）会在桌面和字库加载之前，自动把新字体安全替换到位。
+
+6. **重启后验收与防更新回写**
+   - 重启进入桌面后，工具通过 Windows 原生 DirectWrite 接口（`dwrite.dll`）实时查询每个系统字体族当前实际命中的磁盘文件与字面编号，配合 Restart Manager（`rstrtmgr.dll`）排查文件占用进程；后续如果 Windows 更新把个别系统字体覆盖回微软默认，也可通过 SHA-256 校验一键发现并重新应用。
 
 ## 主要功能
 
