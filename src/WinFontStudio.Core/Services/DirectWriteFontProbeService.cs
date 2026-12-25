@@ -1,5 +1,5 @@
 using System.Runtime.InteropServices;
-using System.Runtime.Versioning;
+using System.Runtime.InteropServices.Marshalling;
 
 namespace WinFontStudio.Core.Services;
 
@@ -13,12 +13,13 @@ public sealed record DirectWriteProbeEntry(
     string StatusText);
 
 /// <summary>
-/// Native Windows 11 DirectWrite (dwrite.dll) COM interop font resolver.
-/// Queries the live system font collection directly without spawning PowerShell or WPF,
-/// verifying which exact .ttf/.ttc file and face index Windows 11 renders for each system family.
+/// Native Windows 11 DirectWrite (dwrite.dll) probe using .NET 10 source-generated COM interop
+/// ([GeneratedComInterface] + [LibraryImport]). Zero runtime reflection, 100% trim &amp; AOT safe.
 /// </summary>
-public sealed class DirectWriteFontProbeService
+public sealed partial class DirectWriteFontProbeService
 {
+    private static readonly Guid IidIDWriteFactory = new("b859ee5a-d838-4b5b-a2e8-1adc7d93db48");
+
     public static readonly string[] DefaultAuditFamilies =
     {
         "Segoe UI Variable Text",
@@ -53,7 +54,7 @@ public sealed class DirectWriteFontProbeService
             return results;
         }
 
-        Guid factoryGuid = typeof(IDWriteFactory).GUID;
+        Guid factoryGuid = IidIDWriteFactory;
         int hr = DWriteCreateFactory(0 /* DWRITE_FACTORY_TYPE_SHARED */, ref factoryGuid, out var factory);
         if (hr != 0 || factory == null)
         {
@@ -64,45 +65,30 @@ public sealed class DirectWriteFontProbeService
             return results;
         }
 
-        try
+        hr = factory.GetSystemFontCollection(out var collection, checkForUpdates: 1);
+        if (hr != 0 || collection == null)
         {
-            hr = factory.GetSystemFontCollection(out var collection, checkForUpdates: true);
-            if (hr != 0 || collection == null)
+            foreach (string f in targets)
             {
-                foreach (string f in targets)
-                {
-                    results.Add(new DirectWriteProbeEntry(f, false, "-", "-", 0, 0, $"GetSystemFontCollection 失败 (0x{hr:X8})"));
-                }
-                return results;
+                results.Add(new DirectWriteProbeEntry(f, false, "-", "-", 0, 0, $"GetSystemFontCollection 失败 (0x{hr:X8})"));
             }
-
-            try
-            {
-                foreach (string familyName in targets)
-                {
-                    results.Add(ProbeSingleFamily(collection, familyName));
-                }
-            }
-            finally
-            {
-                Marshal.ReleaseComObject(collection);
-            }
+            return results;
         }
-        finally
+
+        foreach (string familyName in targets)
         {
-            Marshal.ReleaseComObject(factory);
+            results.Add(ProbeSingleFamily(collection, familyName));
         }
 
         return results;
     }
 
-    [SupportedOSPlatform("windows")]
-    private static DirectWriteProbeEntry ProbeSingleFamily(IDWriteFontCollection collection, string familyName)
+    private static unsafe DirectWriteProbeEntry ProbeSingleFamily(IDWriteFontCollection collection, string familyName)
     {
         try
         {
-            int hr = collection.FindFamilyName(familyName, out uint index, out bool exists);
-            if (hr != 0 || !exists)
+            int hr = collection.FindFamilyName(familyName, out uint index, out int exists);
+            if (hr != 0 || exists == 0)
             {
                 return new DirectWriteProbeEntry(familyName, false, "-", "-", 0, 0, "系统未注册此字体族");
             }
@@ -113,106 +99,101 @@ public sealed class DirectWriteFontProbeService
                 return new DirectWriteProbeEntry(familyName, false, "-", "-", 0, 0, $"GetFontFamily 失败 (0x{hr:X8})");
             }
 
+            // Weight 400 (Normal), Stretch 5 (Normal), Style 0 (Normal)
+            hr = family.GetFirstMatchingFont(400, 5, 0, out var font);
+            if (hr != 0 || font == null)
+            {
+                return new DirectWriteProbeEntry(familyName, false, "-", "-", 0, 0, "未找到匹配字形");
+            }
+
+            int weight = font.GetWeight();
+            hr = font.CreateFontFace(out var face);
+            if (hr != 0 || face == null)
+            {
+                return new DirectWriteProbeEntry(familyName, true, "(无法解析文件)", "-", 0, weight, "已注册但无法创建 FontFace");
+            }
+
+            uint faceIndex = face.GetIndex();
+            uint fileCount = 0;
+            face.GetFiles(ref fileCount, null);
+            if (fileCount == 0)
+            {
+                return new DirectWriteProbeEntry(familyName, true, "(无文件)", "-", faceIndex, weight, "无关联字体文件");
+            }
+
+            var filePtrs = new IntPtr[fileCount];
+            fixed (IntPtr* pFiles = filePtrs)
+            {
+                hr = face.GetFiles(ref fileCount, pFiles);
+            }
+
+            if (hr != 0 || filePtrs[0] == IntPtr.Zero)
+            {
+                return new DirectWriteProbeEntry(familyName, true, "(获取文件失败)", "-", faceIndex, weight, $"GetFiles 0x{hr:X8}");
+            }
+
             try
             {
-                hr = family.GetFirstMatchingFont(400, 5, 0, out var font);
-                if (hr != 0 || font == null)
+                var fontFile = ComInterfaceMarshaller<IDWriteFontFile>.ConvertToManaged(filePtrs[0].ToPointer());
+                if (fontFile == null)
                 {
-                    return new DirectWriteProbeEntry(familyName, false, "-", "-", 0, 0, "未找到匹配字形");
+                    return new DirectWriteProbeEntry(familyName, true, "(转换失败)", "-", faceIndex, weight, "无法包装 IDWriteFontFile");
                 }
 
-                try
+                hr = fontFile.GetReferenceKey(out IntPtr keyPtr, out uint keySize);
+                if (hr != 0)
                 {
-                    int weight = font.GetWeight();
-                    hr = font.CreateFontFace(out var face);
-                    if (hr != 0 || face == null)
-                    {
-                        return new DirectWriteProbeEntry(familyName, true, "(无法解析文件)", "-", 0, weight, "已注册但无法创建 FontFace");
-                    }
-
-                    try
-                    {
-                        uint faceIndex = face.GetIndex();
-                        uint fileCount = 0;
-                        face.GetFiles(ref fileCount, null);
-                        if (fileCount == 0)
-                        {
-                            return new DirectWriteProbeEntry(familyName, true, "(无文件)", "-", faceIndex, weight, "无关联字体文件");
-                        }
-
-                        var filePtrs = new IntPtr[fileCount];
-                        hr = face.GetFiles(ref fileCount, filePtrs);
-                        if (hr != 0 || filePtrs[0] == IntPtr.Zero)
-                        {
-                            return new DirectWriteProbeEntry(familyName, true, "(获取文件失败)", "-", faceIndex, weight, $"GetFiles 0x{hr:X8}");
-                        }
-
-                        try
-                        {
-                            var fontFile = (IDWriteFontFile)Marshal.GetObjectForIUnknown(filePtrs[0]);
-                            try
-                            {
-                                hr = fontFile.GetReferenceKey(out IntPtr keyPtr, out uint keySize);
-                                if (hr != 0)
-                                    return new DirectWriteProbeEntry(familyName, true, "(无 Key)", "-", faceIndex, weight, "无法读取文件 Key");
-
-                                hr = fontFile.GetLoader(out var loader);
-                                if (hr != 0 || loader == null)
-                                    return new DirectWriteProbeEntry(familyName, true, "(无 Loader)", "-", faceIndex, weight, "无法读取 FontFileLoader");
-
-                                try
-                                {
-                                    if (loader is IDWriteLocalFontFileLoader localLoader)
-                                    {
-                                        localLoader.GetFilePathLengthFromKey(keyPtr, keySize, out uint len);
-                                        var buf = new char[len + 1];
-                                        localLoader.GetFilePathFromKey(keyPtr, keySize, buf, len + 1);
-                                        string fullPath = new string(buf, 0, (int)len);
-                                        string leaf = Path.GetFileName(fullPath);
-                                        string displayLeaf = faceIndex > 0 ? $"{leaf}#{faceIndex}" : leaf;
-                                        return new DirectWriteProbeEntry(
-                                            familyName,
-                                            true,
-                                            displayLeaf,
-                                            fullPath,
-                                            faceIndex,
-                                            weight,
-                                            $"DirectWrite 命中 {displayLeaf} (wght={weight})");
-                                    }
-
-                                    return new DirectWriteProbeEntry(familyName, true, "(非本地字体)", "-", faceIndex, weight, "非本地文件加载器");
-                                }
-                                finally
-                                {
-                                    Marshal.ReleaseComObject(loader);
-                                }
-                            }
-                            finally
-                            {
-                                Marshal.ReleaseComObject(fontFile);
-                            }
-                        }
-                        finally
-                        {
-                            foreach (IntPtr p in filePtrs)
-                            {
-                                if (p != IntPtr.Zero) Marshal.Release(p);
-                            }
-                        }
-                    }
-                    finally
-                    {
-                        Marshal.ReleaseComObject(face);
-                    }
+                    return new DirectWriteProbeEntry(familyName, true, "(无 Key)", "-", faceIndex, weight, "无法读取文件 Key");
                 }
-                finally
+
+                hr = fontFile.GetLoader(out var loader);
+                if (hr != 0 || loader == null)
                 {
-                    Marshal.ReleaseComObject(font);
+                    return new DirectWriteProbeEntry(familyName, true, "(无 Loader)", "-", faceIndex, weight, "无法读取 FontFileLoader");
                 }
+
+                if (loader is IDWriteLocalFontFileLoader localLoader)
+                {
+                    hr = localLoader.GetFilePathLengthFromKey(keyPtr, keySize, out uint len);
+                    if (hr != 0 || len == 0)
+                    {
+                        return new DirectWriteProbeEntry(familyName, true, "(路径为空)", "-", faceIndex, weight, "无法获取本地路径长度");
+                    }
+
+                    var buf = new char[len + 1];
+                    fixed (char* pBuf = buf)
+                    {
+                        hr = localLoader.GetFilePathFromKey(keyPtr, keySize, pBuf, len + 1);
+                    }
+                    if (hr != 0)
+                    {
+                        return new DirectWriteProbeEntry(familyName, true, "(读取路径失败)", "-", faceIndex, weight, $"GetFilePathFromKey 0x{hr:X8}");
+                    }
+
+                    string fullPath = new string(buf, 0, (int)len);
+                    string leaf = Path.GetFileName(fullPath);
+                    string displayLeaf = faceIndex > 0 ? $"{leaf}#{faceIndex}" : leaf;
+                    return new DirectWriteProbeEntry(
+                        familyName,
+                        true,
+                        displayLeaf,
+                        fullPath,
+                        faceIndex,
+                        weight,
+                        $"DirectWrite 命中 {displayLeaf} (wght={weight})");
+                }
+
+                return new DirectWriteProbeEntry(familyName, true, "(非本地字体)", "-", faceIndex, weight, "非本地文件加载器");
             }
             finally
             {
-                Marshal.ReleaseComObject(family);
+                foreach (IntPtr p in filePtrs)
+                {
+                    if (p != IntPtr.Zero)
+                    {
+                        ComInterfaceMarshaller<IDWriteFontFile>.Free(p.ToPointer());
+                    }
+                }
             }
         }
         catch (Exception ex)
@@ -221,18 +202,22 @@ public sealed class DirectWriteFontProbeService
         }
     }
 
-    [DllImport("dwrite.dll", ExactSpelling = true)]
-    private static extern int DWriteCreateFactory(int factoryType, ref Guid iid, out IDWriteFactory? factory);
+    [LibraryImport("dwrite.dll")]
+    private static partial int DWriteCreateFactory(int factoryType, ref Guid iid, out IDWriteFactory? factory);
 
-    [ComImport, Guid("b859ee5a-d838-4b5b-a2e8-1adc7d93db48"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IDWriteFactory
+    [GeneratedComInterface]
+    [Guid("b859ee5a-d838-4b5b-a2e8-1adc7d93db48")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal partial interface IDWriteFactory
     {
         [PreserveSig]
-        int GetSystemFontCollection(out IDWriteFontCollection? fontCollection, [MarshalAs(UnmanagedType.Bool)] bool checkForUpdates);
+        int GetSystemFontCollection(out IDWriteFontCollection? fontCollection, int checkForUpdates);
     }
 
-    [ComImport, Guid("a84cee02-3eea-4eee-a827-87c1a02a0fcc"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IDWriteFontCollection
+    [GeneratedComInterface(StringMarshalling = StringMarshalling.Utf16)]
+    [Guid("a84cee02-3eea-4eee-a827-87c1a02a0fcc")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal partial interface IDWriteFontCollection
     {
         [PreserveSig]
         uint GetFontFamilyCount();
@@ -241,11 +226,13 @@ public sealed class DirectWriteFontProbeService
         int GetFontFamily(uint index, out IDWriteFontFamily? fontFamily);
 
         [PreserveSig]
-        int FindFamilyName([MarshalAs(UnmanagedType.LPWStr)] string familyName, out uint index, [MarshalAs(UnmanagedType.Bool)] out bool exists);
+        int FindFamilyName(string familyName, out uint index, out int exists);
     }
 
-    [ComImport, Guid("da20d8ef-812a-4c43-9802-62ec4abd7add"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IDWriteFontFamily
+    [GeneratedComInterface]
+    [Guid("da20d8ef-812a-4c43-9802-62ec4abd7add")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal partial interface IDWriteFontFamily
     {
         [PreserveSig]
         int GetFontCollection(out IDWriteFontCollection? fontCollection);
@@ -263,48 +250,57 @@ public sealed class DirectWriteFontProbeService
         int GetFirstMatchingFont(int weight, int stretch, int style, out IDWriteFont? matchingFont);
     }
 
-    [ComImport, Guid("acd16696-8c14-4f5d-877e-fe3fc1d32737"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IDWriteFont
+    [GeneratedComInterface]
+    [Guid("acd16696-8c14-4f5d-877e-fe3fc1d32737")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal partial interface IDWriteFont
     {
         [PreserveSig] int GetFontFamily(out IDWriteFontFamily? fontFamily);
         [PreserveSig] int GetWeight();
         [PreserveSig] int GetStretch();
         [PreserveSig] int GetStyle();
-        [PreserveSig] [return: MarshalAs(UnmanagedType.Bool)] bool IsSymbolFont();
+        [PreserveSig] int IsSymbolFont();
         [PreserveSig] int GetFaceNames(out IntPtr names);
-        [PreserveSig] int GetInformationalStrings(int informationalStringId, out IntPtr informationalStrings, [MarshalAs(UnmanagedType.Bool)] out bool exists);
+        [PreserveSig] int GetInformationalStrings(int informationalStringId, out IntPtr informationalStrings, out int exists);
         [PreserveSig] int GetSimulations();
         [PreserveSig] void GetMetrics(IntPtr fontMetrics);
-        [PreserveSig] int HasCharacter(uint unicodeValue, [MarshalAs(UnmanagedType.Bool)] out bool exists);
+        [PreserveSig] int HasCharacter(uint unicodeValue, out int exists);
         [PreserveSig] int CreateFontFace(out IDWriteFontFace? fontFace);
     }
 
-    [ComImport, Guid("5f49804d-7024-4d43-bfa9-d25984f53849"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IDWriteFontFace
+    [GeneratedComInterface]
+    [Guid("5f49804d-7024-4d43-bfa9-d25984f53849")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal partial interface IDWriteFontFace
     {
-        [PreserveSig] int GetType();
-        [PreserveSig] int GetFiles(ref uint numberOfFiles, [Out, MarshalAs(UnmanagedType.LPArray)] IntPtr[]? fontFiles);
+        [PreserveSig] int GetFontFaceType();
+        [PreserveSig] unsafe int GetFiles(ref uint numberOfFiles, IntPtr* fontFiles);
         [PreserveSig] uint GetIndex();
     }
 
-    [ComImport, Guid("739d886a-cef5-47dc-8769-1a8b41bebbb0"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IDWriteFontFile
+    [GeneratedComInterface]
+    [Guid("739d886a-cef5-47dc-8769-1a8b41bebbb0")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal partial interface IDWriteFontFile
     {
         [PreserveSig] int GetReferenceKey(out IntPtr fontFileReferenceKey, out uint fontFileReferenceKeySize);
         [PreserveSig] int GetLoader(out IDWriteFontFileLoader? fontFileLoader);
     }
 
-    [ComImport, Guid("727cad4e-d6af-4c9e-8a08-d695b11caa49"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IDWriteFontFileLoader
+    [GeneratedComInterface]
+    [Guid("727cad4e-d6af-4c9e-8a08-d695b11caa49")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal partial interface IDWriteFontFileLoader
     {
         [PreserveSig] int CreateStreamFromKey(IntPtr fontFileReferenceKey, uint fontFileReferenceKeySize, out IntPtr fontFileStream);
     }
 
-    [ComImport, Guid("b2d9f3ec-c9fe-4a11-a2ec-d86208f7c0a2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IDWriteLocalFontFileLoader
+    [GeneratedComInterface]
+    [Guid("b2d9f3ec-c9fe-4a11-a2ec-d86208f7c0a2")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal partial interface IDWriteLocalFontFileLoader : IDWriteFontFileLoader
     {
-        [PreserveSig] int CreateStreamFromKey(IntPtr fontFileReferenceKey, uint fontFileReferenceKeySize, out IntPtr fontFileStream);
         [PreserveSig] int GetFilePathLengthFromKey(IntPtr fontFileReferenceKey, uint fontFileReferenceKeySize, out uint filePathLength);
-        [PreserveSig] int GetFilePathFromKey(IntPtr fontFileReferenceKey, uint fontFileReferenceKeySize, [Out, MarshalAs(UnmanagedType.LPArray)] char[] filePath, uint filePathSize);
+        [PreserveSig] unsafe int GetFilePathFromKey(IntPtr fontFileReferenceKey, uint fontFileReferenceKeySize, char* filePath, uint filePathSize);
     }
 }
