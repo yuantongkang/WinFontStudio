@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="WinFontStudio.App.Pages.ReplacePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Spacing="16" MaxWidth="1040" HorizontalAlignment="Stretch" Padding="0,0,12,24">
+
+            <!-- Header -->
+            <StackPanel Spacing="4">
+                <TextBlock Text="系统字体根源替换" Style="{StaticResource TitleTextBlockStyle}" />
+                <TextBlock
+                    Text="内置国内主流免费可商用字体直链，通过重写 OpenType 内部族名/字重与双 Face TTC、联动 Win11 可变字体与注册表，实现彻底全系统替换。"
+                    Style="{StaticResource BodyTextBlockStyle}"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    TextWrapping="Wrap" />
+            </StackPanel>
+
+            <InfoBar x:Name="StatusBanner" IsOpen="False" IsClosable="True" />
+
+            <!-- Built-in Chinese Official Font Presets -->
+            <Border Style="{StaticResource SectionCardStyle}">
+                <StackPanel Spacing="12">
+                    <Grid>
+                        <StackPanel Spacing="2">
+                            <TextBlock Text="1. 一键下载内置国内主流字体（官方直链）" Style="{StaticResource SubtitleTextBlockStyle}" />
+                            <TextBlock Text="点击即可自动下载、解压并智能识别多字重家族（如鸿蒙 / 小米多静态字重自动映射）"
+                                       Style="{StaticResource CaptionTextBlockStyle}"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <ItemsRepeater x:Name="PresetsRepeater">
+                        <ItemsRepeater.Layout>
+                            <UniformGridLayout MinItemWidth="280" MinColumnSpacing="12" MinRowSpacing="12" ItemsStretch="Fill" />
+                        </ItemsRepeater.Layout>
+                        <ItemsRepeater.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource SubCardStyle}">
+                                    <Grid RowSpacing="8">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <Grid Grid.Row="0">
+                                            <StackPanel Spacing="2">
+                                                <TextBlock Text="{Binding DisplayName}" Style="{StaticResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" />
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <TextBlock Text="{Binding Vendor}" FontSize="12" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                                    <TextBlock Text="{Binding SizeHint}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Grid>
+                                        <TextBlock Grid.Row="1" Text="{Binding Description}" FontSize="12" TextWrapping="Wrap"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" MaxLines="3" />
+                                        <Grid Grid.Row="2" Margin="0,4,0,0">
+                                            <TextBlock Text="{Binding RecommendedHint}" FontSize="11" VerticalAlignment="Center"
+                                                       Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,0,100,0" />
+                                            <Button Content="下载并加载" HorizontalAlignment="Right" Tag="{Binding Id}" Click="DownloadPreset_Click" />
+                                        </Grid>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsRepeater.ItemTemplate>
+                    </ItemsRepeater>
+
+                    <!-- Local file / folder / custom URL -->
+                    <Border
+                        x:Name="DropZone"
+                        AllowDrop="True"
+                        DragOver="DropZone_DragOver"
+                        Drop="DropZone_Drop"
+                        Background="{ThemeResource LayerFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Padding="14">
+                        <StackPanel Spacing="10">
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="CustomUrlBox" Grid.Column="0" PlaceholderText="粘贴任意字体直链 URL（.zip / .ttf / .otf），或直接拖放字体文件/压缩包到此区域..." />
+                                <Button Grid.Column="1" Content="从 URL 下载" Click="DownloadCustomUrl_Click" />
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+                                    <Button Content="选本地文件/ZIP" Click="PickLocalFile_Click" />
+                                    <Button Content="选多字重文件夹" Click="PickLocalFolder_Click" />
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Border>
+
+            <!-- Loaded Font Metadata & Live Preview -->
+            <Border x:Name="LoadedFontCard" Style="{StaticResource SectionCardStyle}" Visibility="Collapsed">
+                <StackPanel Spacing="10">
+                    <Grid>
+                        <StackPanel Spacing="2">
+                            <TextBlock x:Name="LoadedFontTitle" Style="{StaticResource SubtitleTextBlockStyle}" />
+                            <TextBlock x:Name="LoadedFontMeta" Style="{StaticResource CaptionTextBlockStyle}"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                        <TextBlock x:Name="LoadedWeightsBadge" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                   Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" FontWeight="SemiBold" />
+                    </Grid>
+
+                    <Border Style="{StaticResource SubCardStyle}">
+                        <StackPanel Spacing="6">
+                            <TextBlock x:Name="PreviewHeading" Text="Windows 11 系统界面标题 · 极致清晰 0123456789" FontSize="24" />
+                            <TextBlock x:Name="PreviewBody" Text="设置、文件资源管理器、任务管理器、开始菜单与通知中心 — The quick brown fox jumps over 1234567890." FontSize="15" TextWrapping="Wrap" />
+                            <TextBlock x:Name="PreviewSmall" Text="小字号 12px 清晰度预览：简体中文 / 繁體中文 / 标点符号：「」（）【】《》—…，。！？" FontSize="12"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Border>
+
+            <!-- Replacement Depth & Aggressive Strategy -->
+            <Border Style="{StaticResource SectionCardStyle}">
+                <StackPanel Spacing="14">
+                    <TextBlock Text="2. 替换激进程度与底层策略" Style="{StaticResource SubtitleTextBlockStyle}" />
+
+                    <RadioButtons x:Name="PresetRadios" MaxColumns="2" SelectionChanged="PresetRadios_SelectionChanged">
+                        <RadioButton Tag="AggressiveFull" Content="激进全量覆盖（推荐：核心 UI + 网页/Office 常用字体 + 楷仿/思源）" IsChecked="True" />
+                        <RadioButton Tag="CoreSystemUi" Content="核心系统 UI（Win11 可变字体 + Segoe UI + 微软雅黑 + 宋黑等线 + 对话框）" />
+                    </RadioButtons>
+
+                    <Grid ColumnSpacing="24" RowSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <CheckBox x:Name="ChkIncludeMono" Grid.Row="0" Grid.Column="0" Content="连等宽/终端字体一起替换（Consolas / Courier New）" Checked="OptionCheck_Changed" Unchecked="OptionCheck_Changed" />
+                        <CheckBox x:Name="ChkCleanItalics" Grid.Row="0" Grid.Column="1" Content="清理原生斜体文件（由系统用新字体自动合成斜体）" IsChecked="True" Checked="OptionCheck_Changed" Unchecked="OptionCheck_Changed" />
+
+                        <CheckBox x:Name="ChkFontLink" Grid.Row="1" Grid.Column="0" Content="置顶注册表 FontLink 回退链（中英混排优先命中）" IsChecked="True" Checked="OptionCheck_Changed" Unchecked="OptionCheck_Changed" />
+                        <CheckBox x:Name="ChkFontSubstitutes" Grid.Row="1" Grid.Column="1" Content="更新 FontSubstitutes（MS Shell Dlg / Dlg 2）" IsChecked="True" Checked="OptionCheck_Changed" Unchecked="OptionCheck_Changed" />
+
+                        <CheckBox x:Name="ChkWindowMetrics" Grid.Row="2" Grid.Column="0" Content="同步修改 6 项 WindowMetrics（noMeiryoUI 样式）" IsChecked="True" Checked="OptionCheck_Changed" Unchecked="OptionCheck_Changed" />
+                        <CheckBox x:Name="ChkClearCache" Grid.Row="2" Grid.Column="1" Content="部署后深度清理 FontCache 系统字体缓存" IsChecked="True" Checked="OptionCheck_Changed" Unchecked="OptionCheck_Changed" />
+                    </Grid>
+
+                    <TextBlock x:Name="PlanSummaryText" Style="{StaticResource CaptionTextBlockStyle}"
+                               Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                </StackPanel>
+            </Border>
+
+            <!-- Deploy / Export / Reboot Actions -->
+            <Border Style="{StaticResource SectionCardStyle}">
+                <StackPanel Spacing="12">
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <Button x:Name="BtnDeploy" Content="一键备份并彻底部署替换" Style="{StaticResource AccentButtonStyle}" Click="Deploy_Click" />
+                        <Button x:Name="BtnExportPack" Content="仅导出独立替换包（FontsReplace 模式）" Click="ExportPackage_Click" />
+                        <Button x:Name="BtnCustomizeTargets" Content="精细查看/自定义字体清单" Click="OpenTargets_Click" />
+                        <Button x:Name="BtnRebootNow" Content="立即重启使字体生效" Visibility="Collapsed" Click="RebootNow_Click" />
+                    </StackPanel>
+
+                    <ProgressBar x:Name="TaskProgressBar" Minimum="0" Maximum="100" Value="0" Visibility="Collapsed" />
+                    <TextBlock x:Name="TaskStageText" Style="{StaticResource CaptionTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
+                    <TextBox
+                        x:Name="LogBox"
+                        IsReadOnly="True"
+                        AcceptsReturn="True"
+                        TextWrapping="Wrap"
+                        Height="140"
+                        FontFamily="Consolas"
+                        FontSize="12"
+                        PlaceholderText="操作日志将实时显示在此处..."
+                        ScrollViewer.VerticalScrollBarVisibility="Auto" />
+                </StackPanel>
+            </Border>
+
+        </StackPanel>
+    </ScrollViewer>
+</Page>

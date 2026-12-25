@@ -1,0 +1,113 @@
+name: Build and Release WinFontStudio
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    name: Core Unit Tests
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Run WinFontStudio.Core.Tests
+        run: dotnet test tests/WinFontStudio.Core.Tests/WinFontStudio.Core.Tests.csproj -c Release --verbosity normal
+
+  build:
+    name: Build WinUI 3 (${{ matrix.rid }})
+    needs: test
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: win-x64
+            platform: x64
+          - rid: win-arm64
+            platform: ARM64
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore NuGet Packages
+        run: >
+          dotnet restore src/WinFontStudio.App/WinFontStudio.App.csproj
+          -r ${{ matrix.rid }}
+          -p:Platform=${{ matrix.platform }}
+
+      - name: Publish Self-Contained Unpackaged WinUI 3 App
+        run: >
+          dotnet publish src/WinFontStudio.App/WinFontStudio.App.csproj
+          -c Release
+          -r ${{ matrix.rid }}
+          -p:Platform=${{ matrix.platform }}
+          -p:WindowsPackageType=None
+          -p:WindowsAppSDKSelfContained=true
+          -p:SelfContained=true
+          -p:GenerateAppxPackageOnBuild=false
+          -p:PublishReadyToRun=false
+          -o artifacts/WinFontStudio-${{ matrix.rid }}
+
+      - name: Package Portable ZIP & SHA-256
+        shell: pwsh
+        run: |
+          $dir = "artifacts/WinFontStudio-${{ matrix.rid }}"
+          $zip = "artifacts/WinFontStudio-${{ matrix.rid }}.zip"
+          if (-not (Test-Path "$dir/WinFontStudio.exe")) {
+            throw "Expected WinFontStudio.exe in $dir"
+          }
+          Compress-Archive -Path "$dir/*" -DestinationPath $zip -Force
+          $hash = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  WinFontStudio-${{ matrix.rid }}.zip" | Set-Content -Path "artifacts/WinFontStudio-${{ matrix.rid }}.sha256" -Encoding UTF8
+          Get-Item $zip | Select-Object Name, Length
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WinFontStudio-${{ matrix.rid }}
+          path: |
+            artifacts/WinFontStudio-${{ matrix.rid }}.zip
+            artifacts/WinFontStudio-${{ matrix.rid }}.sha256
+          if-no-files-found: error
+
+  release:
+    name: Create GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create Release with Assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF#refs/tags/}"
+          cat dist/*.sha256 > dist/SHA256SUMS.txt
+          gh release create "$TAG" dist/*.zip dist/SHA256SUMS.txt \
+            --title "WinFont Studio $TAG" \
+            --generate-notes

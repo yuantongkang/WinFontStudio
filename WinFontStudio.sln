@@ -1,0 +1,48 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.12.35527.113
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "WinFontStudio.Core", "src\WinFontStudio.Core\WinFontStudio.Core.csproj", "{A1E8F2C1-4B73-4F2A-9D5E-112233445501}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "WinFontStudio.App", "src\WinFontStudio.App\WinFontStudio.App.csproj", "{A1E8F2C1-4B73-4F2A-9D5E-112233445502}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "WinFontStudio.Core.Tests", "tests\WinFontStudio.Core.Tests\WinFontStudio.Core.Tests.csproj", "{A1E8F2C1-4B73-4F2A-9D5E-112233445503}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|ARM64 = Debug|ARM64
+		Debug|x64 = Debug|x64
+		Release|ARM64 = Release|ARM64
+		Release|x64 = Release|x64
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{A1E8F2C1-4B73-4F2A-9D5E-112233445501}.Debug|ARM64.ActiveCfg = Debug|Any CPU
+		{A1E8F2C1-4B73-4F2A-9D5E-112233445501}.Debug|ARM64.Build.0 = Debug|Any CPU
+		{A1E8F2C1-4B73-4F2A-9D5E-112233445501}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{A1E8F2C1-4B73-4F2A-9D5E-112233445501}.Debug|x64.Build.0 = Debug|Any CPU
+		{A1E8F2C1-4B73-4F2A-9D5E-112233445501}.Release|ARM64.ActiveCfg = Release|Any CPU
+		{A1E8F2C1-4B73-4F2A-9D5E-112233445501}.Release|ARM64.Build.0 = Release|Any CPU
+		{A1E8F2C1-4B73-4F2A-9D5E-112233445501}.Release|x64.ActiveCfg = Release|Any CPU
+		{A1E8F2C1-4B73-4F2A-9D5E-112233445501}.Release|x64.Build.0 = Release|Any CPU
+		{A1E8F2C1-4B73-4F2A-9D5E-112233445502}.Debug|ARM64.ActiveCfg = Debug|ARM64
+		{A1E8F2C1-4B73-4F2A-9D5E-112233445502}.Debug|ARM64.Build.0 = Debug|ARM64
+		{A1E8F2C1-4B73-4F2A-9D5E-112233445502}.Debug|ARM64.Deploy.0 = Debug|ARM64
+		{A1E8F2C1-4B73-4F2A-9D5E-112233445502}.Debug|x64.ActiveCfg = Debug|x64
+		{A1E8F2C1-4B73-4F2A-9D5E-112233445502}.Debug|x64.Build.0 = Debug|x64
+		{A1E8F2C1-4B73-4F2A-9D5E-112233445502}.Debug|x64.Deploy.0 = Debug|x64
+		{A1E8F2C1-4B73-4F2A-9D5E-112233445502}.Release|ARM64.ActiveCfg = Release|ARM64
+		{A1E8F2C1-4B73-4F2A-9D5E-112233445502}.Release|ARM64.Build.0 = Release|ARM64
+		{A1E8F2C1-4B73-4F2A-9D5E-112233445502}.Release|ARM64.Deploy.0 = Release|ARM64
+		{A1E8F2C1-4B73-4F2A-9D5E-112233445502}.Release|x64.ActiveCfg = Release|x64
+		{A1E8F2C1-4B73-4F2A-9D5E-112233445502}.Release|x64.Build.0 = Release|x64
+		{A1E8F2C1-4B73-4F2A-9D5E-112233445502}.Release|x64.Deploy.0 = Release|x64
+		{A1E8F2C1-4B73-4F2A-9D5E-112233445503}.Debug|ARM64.ActiveCfg = Debug|Any CPU
+		{A1E8F2C1-4B73-4F2A-9D5E-112233445503}.Debug|ARM64.Build.0 = Debug|Any CPU
+		{A1E8F2C1-4B73-4F2A-9D5E-112233445503}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{A1E8F2C1-4B73-4F2A-9D5E-112233445503}.Debug|x64.Build.0 = Debug|Any CPU
+		{A1E8F2C1-4B73-4F2A-9D5E-112233445503}.Release|ARM64.ActiveCfg = Release|Any CPU
+		{A1E8F2C1-4B73-4F2A-9D5E-112233445503}.Release|ARM64.Build.0 = Release|Any CPU
+		{A1E8F2C1-4B73-4F2A-9D5E-112233445503}.Release|x64.ActiveCfg = Release|Any CPU
+		{A1E8F2C1-4B73-4F2A-9D5E-112233445503}.Release|x64.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal

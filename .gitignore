@@ -1,0 +1,26 @@
+# .NET / Visual Studio / WinUI 3
+bin/
+obj/
+artifacts/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
+TestResults/
+*.nupkg
+*.snupkg
+*.appx
+*.msix
+*.msixbundle
+AppPackages/
+BundleArtifacts/
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/extensions.json

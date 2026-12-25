@@ -1,0 +1,213 @@
+using WinFontStudio.Core.Models;
+
+namespace WinFontStudio.Core.OpenType;
+
+public static class FontInspector
+{
+    public static SourceFontInfo InspectFile(string path)
+    {
+        if (!File.Exists(path))
+            throw new FileNotFoundException("找不到字体文件。", path);
+
+        byte[] data = File.ReadAllBytes(path);
+        bool isCollection = data.Length >= 12 && BigEndianIO.ReadTag(data, 0) == "ttcf";
+        int faceCount = isCollection ? checked((int)BigEndianIO.ReadUInt32(data, 8)) : 1;
+
+        var font = SfntFont.LoadFromBytes(data, 0);
+        var names = font.Tables.TryGetValue("name", out var nameBytes)
+            ? NameTableEditor.Parse(nameBytes)
+            : new List<NameRecordEntry>();
+
+        string family = NameTableEditor.GetBestName(names, 16)
+                        ?? NameTableEditor.GetBestName(names, 1)
+                        ?? Path.GetFileNameWithoutExtension(path);
+        string subfamily = NameTableEditor.GetBestName(names, 17)
+                           ?? NameTableEditor.GetBestName(names, 2)
+                           ?? "Regular";
+        string fullName = NameTableEditor.GetBestName(names, 4) ?? family;
+        string psName = NameTableEditor.GetBestName(names, 6) ?? family.Replace(" ", "");
+        string version = NameTableEditor.GetBestName(names, 5) ?? string.Empty;
+        string copyright = NameTableEditor.GetBestName(names, 0) ?? string.Empty;
+
+        int weightClass = 400;
+        bool isItalic = false;
+        if (font.Tables.TryGetValue("OS/2", out var os2) && os2.Length >= 64)
+        {
+            weightClass = BigEndianIO.ReadUInt16(os2, 4);
+            ushort fsSelection = BigEndianIO.ReadUInt16(os2, 62);
+            isItalic = (fsSelection & 0x01) != 0;
+        }
+
+        int upm = 1000;
+        if (font.Tables.TryGetValue("head", out var head) && head.Length >= 46)
+        {
+            upm = BigEndianIO.ReadUInt16(head, 18);
+            ushort macStyle = BigEndianIO.ReadUInt16(head, 44);
+            isItalic |= (macStyle & 0x02) != 0;
+        }
+
+        var axes = ParseFvarAxes(font);
+        var coverage = AnalyzeCmap(font);
+
+        return new SourceFontInfo
+        {
+            FilePath = path,
+            FileSizeBytes = data.LongLength,
+            Sha256 = BigEndianIO.Sha256Hex(data),
+            FamilyName = family,
+            SubfamilyName = subfamily,
+            FullName = fullName,
+            PostScriptName = psName,
+            Version = version,
+            Copyright = copyright,
+            WeightClass = weightClass,
+            IsItalic = isItalic,
+            IsVariableFont = axes.Count > 0,
+            IsCollection = isCollection,
+            FaceCount = faceCount,
+            UnitsPerEm = upm,
+            Axes = axes,
+            Coverage = coverage
+        };
+    }
+
+    private static List<VariableAxisInfo> ParseFvarAxes(SfntFont font)
+    {
+        var result = new List<VariableAxisInfo>();
+        if (!font.Tables.TryGetValue("fvar", out var fvar) || fvar.Length < 16)
+            return result;
+
+        ushort axesOffset = BigEndianIO.ReadUInt16(fvar, 4);
+        ushort axisCount = BigEndianIO.ReadUInt16(fvar, 8);
+        ushort axisSize = BigEndianIO.ReadUInt16(fvar, 10);
+
+        for (int i = 0; i < axisCount; i++)
+        {
+            int off = axesOffset + i * axisSize;
+            if (off + 20 > fvar.Length) break;
+
+            string tag = BigEndianIO.ReadTag(fvar, off);
+            float min = BigEndianIO.ReadFixed1616(fvar, off + 4);
+            float def = BigEndianIO.ReadFixed1616(fvar, off + 8);
+            float max = BigEndianIO.ReadFixed1616(fvar, off + 12);
+            result.Add(new VariableAxisInfo(tag, min, def, max));
+        }
+
+        return result;
+    }
+
+    private static FontCoverageInfo AnalyzeCmap(SfntFont font)
+    {
+        if (!font.Tables.TryGetValue("cmap", out var cmap) || cmap.Length < 4)
+            return new FontCoverageInfo(0, 0, 0, 0, 0, false, false, false);
+
+        ushort numTables = BigEndianIO.ReadUInt16(cmap, 2);
+        int chosenOffset = -1;
+        int chosenFormat = -1;
+
+        for (int i = 0; i < numTables; i++)
+        {
+            int recOff = 4 + i * 8;
+            if (recOff + 8 > cmap.Length) break;
+
+            ushort pid = BigEndianIO.ReadUInt16(cmap, recOff);
+            ushort eid = BigEndianIO.ReadUInt16(cmap, recOff + 2);
+            int subOff = checked((int)BigEndianIO.ReadUInt32(cmap, recOff + 4));
+            if (subOff + 2 > cmap.Length) continue;
+
+            ushort fmt = BigEndianIO.ReadUInt16(cmap, subOff);
+            if (pid == 3 && eid == 10 && fmt == 12)
+            {
+                chosenOffset = subOff;
+                chosenFormat = 12;
+                break;
+            }
+            if ((pid == 3 && eid == 1 && fmt == 4) || (pid == 0 && (fmt == 4 || fmt == 12)))
+            {
+                if (chosenFormat != 12)
+                {
+                    chosenOffset = subOff;
+                    chosenFormat = fmt;
+                }
+            }
+        }
+
+        var codepoints = new HashSet<int>();
+        if (chosenOffset >= 0)
+        {
+            if (chosenFormat == 12 && chosenOffset + 16 <= cmap.Length)
+            {
+                uint numGroups = BigEndianIO.ReadUInt32(cmap, chosenOffset + 12);
+                for (uint g = 0; g < numGroups; g++)
+                {
+                    int gOff = chosenOffset + 16 + (int)g * 12;
+                    if (gOff + 12 > cmap.Length) break;
+                    uint start = BigEndianIO.ReadUInt32(cmap, gOff);
+                    uint end = BigEndianIO.ReadUInt32(cmap, gOff + 4);
+                    for (uint cp = start; cp <= end && cp <= 0x10FFFF; cp++)
+                        codepoints.Add((int)cp);
+                }
+            }
+            else if (chosenFormat == 4 && chosenOffset + 14 <= cmap.Length)
+            {
+                int segCount = BigEndianIO.ReadUInt16(cmap, chosenOffset + 6) / 2;
+                int endCodesOff = chosenOffset + 14;
+                int startCodesOff = endCodesOff + segCount * 2 + 2;
+                int idDeltaOff = startCodesOff + segCount * 2;
+                int idRangeOff = idDeltaOff + segCount * 2;
+
+                if (idRangeOff + segCount * 2 <= cmap.Length)
+                {
+                    for (int s = 0; s < segCount; s++)
+                    {
+                        ushort end = BigEndianIO.ReadUInt16(cmap, endCodesOff + s * 2);
+                        ushort start = BigEndianIO.ReadUInt16(cmap, startCodesOff + s * 2);
+                        if (start == 0xFFFF && end == 0xFFFF) break;
+
+                        short delta = BigEndianIO.ReadInt16(cmap, idDeltaOff + s * 2);
+                        ushort rangeOffset = BigEndianIO.ReadUInt16(cmap, idRangeOff + s * 2);
+
+                        for (int cp = start; cp <= end; cp++)
+                        {
+                            int glyphId;
+                            if (rangeOffset == 0)
+                            {
+                                glyphId = (cp + delta) & 0xFFFF;
+                            }
+                            else
+                            {
+                                int glyphOff = idRangeOff + s * 2 + rangeOffset + (cp - start) * 2;
+                                if (glyphOff + 2 > cmap.Length) continue;
+                                ushort rawGid = BigEndianIO.ReadUInt16(cmap, glyphOff);
+                                glyphId = rawGid == 0 ? 0 : (rawGid + delta) & 0xFFFF;
+                            }
+
+                            if (glyphId != 0) codepoints.Add(cp);
+                        }
+                    }
+                }
+            }
+        }
+
+        int cjkUnified = 0, cjkExtA = 0, latin = 0, punct = 0;
+        foreach (int cp in codepoints)
+        {
+            if (cp >= 0x4E00 && cp <= 0x9FFF) cjkUnified++;
+            else if (cp >= 0x3400 && cp <= 0x4DBF) cjkExtA++;
+            else if (cp < 0x0250) latin++;
+            else if ((cp >= 0x3000 && cp <= 0x303F) || (cp >= 0xFF00 && cp <= 0xFFEF)) punct++;
+        }
+
+        bool HasAll(string sample) => sample.All(ch => codepoints.Contains(ch));
+
+        return new FontCoverageInfo(
+            TotalCodepoints: codepoints.Count,
+            CjkUnifiedCount: cjkUnified,
+            CjkExtACount: cjkExtA,
+            LatinCount: latin,
+            PunctuationCount: punct,
+            SupportsSimplifiedChinese: HasAll("系统字体设置文件管理简体中文"),
+            SupportsTraditionalChinese: HasAll("系統字體設定檔案繁體中文臺灣"),
+            SupportsBasicLatinAndDigits: HasAll("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"));
+    }
+}

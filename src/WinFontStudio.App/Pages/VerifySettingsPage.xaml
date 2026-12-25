@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="WinFontStudio.App.Pages.VerifySettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Spacing="16" MaxWidth="1020" Padding="0,0,12,24">
+            <StackPanel Spacing="4">
+                <TextBlock Text="系统验收与高级工具" Style="{StaticResource TitleTextBlockStyle}" />
+                <TextBlock Text="重启后在此核对全系统核心字体族的真实渲染效果与磁盘 SHA-256，执行 TrustedInstaller ACL 还原与 FontCache 深度清理。"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+            </StackPanel>
+
+            <InfoBar x:Name="ToolBanner" IsOpen="False" IsClosable="True" />
+
+            <!-- Live WinUI 3 / DirectWrite System Font Verification Matrix -->
+            <Border Style="{StaticResource SectionCardStyle}">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="1. 系统核心字体族实时渲染对照（DirectWrite / WinUI 3 实景）" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock Text="以下每行均直接调用对应 Windows 系统字体族名渲染；若彻底替换已生效，各行字形应完全统一为你的目标字体。"
+                               FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
+                    <Border Style="{StaticResource SubCardStyle}">
+                        <StackPanel Spacing="8">
+                            <TextBlock FontFamily="Segoe UI Variable Text" FontSize="17" Text="[Segoe UI Variable Text] 设置、开始菜单、文件资源管理器 0123456789 ABCxyz" />
+                            <TextBlock FontFamily="Segoe UI Variable Display" FontSize="20" FontWeight="SemiBold" Text="[Segoe UI Variable Display] Windows 11 大标题展示文字 0123456789" />
+                            <TextBlock FontFamily="Segoe UI" FontSize="16" Text="[Segoe UI] 全局标准界面字体 · The quick brown fox 0123456789" />
+                            <TextBlock FontFamily="Microsoft YaHei UI" FontSize="16" Text="[Microsoft YaHei UI] 微软雅黑界面字体 · 任务管理器与控制面板" />
+                            <TextBlock FontFamily="SimSun" FontSize="16" Text="[SimSun] 宋体替换验证 · 简体中文 / 繁體中文 0123456789" />
+                            <TextBlock FontFamily="SimHei" FontSize="16" Text="[SimHei] 黑体替换验证 · 现代清晰无衬线笔画 0123456789" />
+                            <TextBlock FontFamily="DengXian" FontSize="16" Text="[DengXian] 等线替换验证 · 文档与表格正文预览" />
+                            <TextBlock FontFamily="Tahoma" FontSize="16" Text="[Tahoma] 经典 Win32 对话框 MS Shell Dlg 2 验证" />
+                            <TextBlock FontFamily="Consolas" FontSize="15" Text="[Consolas] 终端与记事本字体对照 const x = 1234567890;" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Border>
+
+            <!-- Disk Hash & Registry Audit -->
+            <Border Style="{StaticResource SectionCardStyle}">
+                <StackPanel Spacing="12">
+                    <Grid>
+                        <StackPanel>
+                            <TextBlock Text="2. 磁盘 SHA-256 与系统状态核验" Style="{StaticResource SubtitleTextBlockStyle}" />
+                            <TextBlock x:Name="VerifySummaryText" FontSize="12" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                        </StackPanel>
+                        <Button Content="运行全面核验" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Right" VerticalAlignment="Center" Click="RunVerify_Click" />
+                    </Grid>
+
+                    <ListView x:Name="VerifyListView" MaxHeight="260" SelectionMode="None">
+                        <ListView.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Padding="6,4" ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="170" />
+                                        <ColumnDefinition Width="110" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="130" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="{Binding FileName}" FontFamily="Consolas" />
+                                    <TextBlock Grid.Column="1" Text="{Binding FamilyLabel}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <TextBlock Grid.Column="2" Text="{Binding StatusText}" />
+                                    <TextBlock Grid.Column="3" Text="{Binding ActualSha256Short}" FontFamily="Consolas" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                </StackPanel>
+            </Border>
+
+            <!-- Advanced Engine & Maintenance Toolbox -->
+            <Border Style="{StaticResource SectionCardStyle}">
+                <StackPanel Spacing="14">
+                    <TextBlock Text="3. 部署引擎设置与维护工具箱" Style="{StaticResource SubtitleTextBlockStyle}" />
+
+                    <RadioButtons x:Name="ExecModeRadios" SelectionChanged="ExecModeRadios_SelectionChanged">
+                        <RadioButton Tag="BootAtomic" Content="启动前原子替换（MoveFileEx PendingFileRenameOperations，推荐，零锁死、不杀进程）" IsChecked="True" />
+                        <RadioButton Tag="HotSwap" Content="强制热替换 + 锁定自动降级重启（类似 FishLee 激进模式，但更安全）" />
+                    </RadioButtons>
+
+                    <CheckBox x:Name="ChkKillExplorer" Content="仅在热替换模式下临时重启 explorer.exe 以释放字体占用" Checked="AdvancedOpt_Changed" Unchecked="AdvancedOpt_Changed" />
+                    <CheckBox x:Name="ChkPreferFontTools" Content="源字体为单文件可变字体时，优先自动调用本机 Python fontTools 生成精确多字重静态实例" IsChecked="True" Checked="AdvancedOpt_Changed" Unchecked="AdvancedOpt_Changed" />
+
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button Content="修复已替换字体 ACL 为 TrustedInstaller" Click="FixAcls_Click" />
+                        <Button Content="深度清理系统 FontCache 缓存" Click="ClearCache_Click" />
+                        <Button Content="检测本机 Python fontTools 引擎" Click="ProbeFontTools_Click" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

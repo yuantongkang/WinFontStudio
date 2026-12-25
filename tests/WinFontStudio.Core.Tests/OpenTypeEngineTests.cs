@@ -1,0 +1,205 @@
+using System.Text;
+using WinFontStudio.Core.Catalog;
+using WinFontStudio.Core.Models;
+using WinFontStudio.Core.OpenType;
+using WinFontStudio.Core.Services;
+using Xunit;
+
+namespace WinFontStudio.Core.Tests;
+
+public sealed class OpenTypeEngineTests
+{
+    [Fact]
+    public void Catalog_ProtectsSystemIconFontsAcrossAllPresets()
+    {
+        var catalog = SystemFontCatalog.CreateDefaultCatalog();
+        string[] mustProtect = { "SegoeIcons.ttf", "segmdl2.ttf", "seguiemj.ttf", "seguisym.ttf", "marlett.ttf" };
+
+        foreach (var preset in new[] { ReplacementPreset.CoreSystemUi, ReplacementPreset.AggressiveFull })
+        {
+            SystemFontCatalog.ApplyPreset(catalog, preset, includeMonospace: true, cleanNativeItalics: true);
+            foreach (string iconFile in mustProtect)
+            {
+                var item = catalog.Single(c => c.FileName.Equals(iconFile, StringComparison.OrdinalIgnoreCase));
+                Assert.True(item.IsProtected);
+                Assert.False(item.IsEnabled);
+            }
+        }
+    }
+
+    [Fact]
+    public void Catalog_OnlinePresetsContainVerifiedMajorChineseFonts()
+    {
+        var ids = SystemFontCatalog.OnlinePresets.Select(p => p.Id).ToHashSet();
+        Assert.Contains("oppo-sans-4", ids);
+        Assert.Contains("harmonyos-sans", ids);
+        Assert.Contains("misans", ids);
+        Assert.Contains("lxgw-wenkai-screen", ids);
+        Assert.All(SystemFontCatalog.OnlinePresets, p => Assert.StartsWith("https://", p.DownloadUrl));
+    }
+
+    [Fact]
+    public void NameTableAndTtcBuilder_RewriteEnAndZhNamesAndShareTables()
+    {
+        // Construct a minimal synthetic valid SFNT with head, OS/2, post, name, and a fake 64KB glyf table
+        var dummyGlyf = new byte[65536];
+        for (int i = 0; i < dummyGlyf.Length; i++) dummyGlyf[i] = (byte)(i & 0xFF);
+
+        var origName = NameTableEditor.Serialize(new[]
+        {
+            new NameRecordEntry(3, 1, 0x0409, 0, Encoding.BigEndianUnicode.GetBytes("Copyright Test")),
+            new NameRecordEntry(3, 1, 0x0409, 1, Encoding.BigEndianUnicode.GetBytes("Source Font")),
+            new NameRecordEntry(3, 1, 0x0409, 2, Encoding.BigEndianUnicode.GetBytes("Regular")),
+            new NameRecordEntry(3, 1, 0x0409, 5, Encoding.BigEndianUnicode.GetBytes("Version 1.000"))
+        });
+
+        var baseSfnt = new SfntFont();
+        var head = new byte[54];
+        BigEndianIO.WriteUInt16(head, 18, 1000); // unitsPerEm
+        var os2 = new byte[96];
+        BigEndianIO.WriteUInt16(os2, 0, 4);   // version 4
+        BigEndianIO.WriteUInt16(os2, 4, 400); // weight
+        var post = new byte[32];
+
+        baseSfnt.Tables["head"] = head;
+        baseSfnt.Tables["OS/2"] = os2;
+        baseSfnt.Tables["post"] = post;
+        baseSfnt.Tables["name"] = origName;
+        baseSfnt.Tables["glyf"] = dummyGlyf;
+        baseSfnt.Tables["DSIG"] = new byte[16];
+
+        var face1 = baseSfnt.Clone();
+        face1.ApplyFaceSpec(new FaceSpec(400, "Microsoft YaHei", "Regular", "Microsoft YaHei", "MicrosoftYaHei",
+            FamilyZhCn: "微软雅黑", FullNameZhCn: "微软雅黑"), keepVariableTables: false);
+
+        var face2 = baseSfnt.Clone();
+        face2.ApplyFaceSpec(new FaceSpec(400, "Microsoft YaHei UI", "Regular", "Microsoft YaHei UI", "MicrosoftYaHeiUI",
+            FamilyZhCn: "Microsoft YaHei UI", FullNameZhCn: "Microsoft YaHei UI"), keepVariableTables: false);
+
+        // Verify DSIG stripped
+        Assert.False(face1.Tables.ContainsKey("DSIG"));
+
+        // Build single TTF and verify round-trip checksum + names
+        byte[] singleBytes = face1.ToBytes();
+        Assert.Equal(0xB1B0AFBAu, BigEndianIO.ComputeTableChecksum(singleBytes));
+
+        var parsedSingle = SfntFont.LoadFromBytes(singleBytes);
+        var parsedNames = NameTableEditor.Parse(parsedSingle.Tables["name"]);
+        Assert.Equal("Microsoft YaHei", NameTableEditor.GetBestName(parsedNames, 1));
+        Assert.Contains(parsedNames, r => r.LanguageId == 0x0804 && r.NameId == 1 && r.DecodeString() == "微软雅黑");
+        Assert.Contains(parsedNames, r => r.NameId == 0 && r.DecodeString() == "Copyright Test");
+
+        // Build dual-face TTC and verify table sharing keeps size near 1x glyf (not 2x!)
+        byte[] ttcBytes = TtcBuilder.Build(new[] { face1, face2 });
+        Assert.Equal("ttcf", BigEndianIO.ReadTag(ttcBytes, 0));
+        Assert.Equal(2u, BigEndianIO.ReadUInt32(ttcBytes, 8));
+        Assert.True(ttcBytes.Length < dummyGlyf.Length + 8192, $"Expected shared glyf table, got {ttcBytes.Length} bytes");
+
+        var ttcFace0 = SfntFont.LoadFromBytes(ttcBytes, 0);
+        var ttcFace1 = SfntFont.LoadFromBytes(ttcBytes, 1);
+        Assert.Equal("Microsoft YaHei", NameTableEditor.GetBestName(NameTableEditor.Parse(ttcFace0.Tables["name"]), 1));
+        Assert.Equal("Microsoft YaHei UI", NameTableEditor.GetBestName(NameTableEditor.Parse(ttcFace1.Tables["name"]), 1));
+    }
+
+    [Fact]
+    public void BackupService_RefusesToDeleteGoldenBaselineAndVerifiesIntegrity()
+    {
+        string tempRoot = Path.Combine(Path.GetTempPath(), $"wfs_test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            string snapDir = Path.Combine(tempRoot, "Backups", BackupRestoreService.GoldenBaselineId);
+            string fontsDir = Path.Combine(snapDir, "fonts");
+            string regDir = Path.Combine(snapDir, "reg");
+            Directory.CreateDirectory(fontsDir);
+            Directory.CreateDirectory(regDir);
+
+            string sampleFont = Path.Combine(fontsDir, "segoeui.ttf");
+            File.WriteAllBytes(sampleFont, new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 });
+            File.WriteAllText(Path.Combine(regDir, "Fonts.reg"), "Windows Registry Editor Version 5.00");
+
+            var manifest = new BackupManifest
+            {
+                Id = BackupRestoreService.GoldenBaselineId,
+                IsGoldenBaseline = true,
+                BackupDirectory = snapDir,
+                Originals = new List<BackupFileRecord>
+                {
+                    new()
+                    {
+                        FileName = "segoeui.ttf",
+                        OriginalSha256 = BigEndianIO.Sha256FileHex(sampleFont),
+                        OriginalSize = 8,
+                        BackupFilePath = sampleFont
+                    }
+                },
+                RegistryBackupFiles = new List<string> { Path.Combine(regDir, "Fonts.reg") }
+            };
+
+            var svc = new BackupRestoreService();
+            var report = svc.VerifyBackupIntegrity(manifest);
+            Assert.True(report.IsHealthy);
+            Assert.Equal(1, report.VerifiedFiles);
+
+            // Corrupt the file and re-verify
+            File.WriteAllBytes(sampleFont, new byte[] { 9, 9, 9, 9 });
+            var badReport = svc.VerifyBackupIntegrity(manifest);
+            Assert.False(badReport.IsHealthy);
+            Assert.Equal(1, badReport.CorruptedOrMissingFiles);
+
+            // Golden baseline cannot be deleted
+            Assert.Throws<InvalidOperationException>(() => svc.DeleteBackup(manifest));
+        }
+        finally
+        {
+            Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void RealOppoSansFont_InspectAndRewriteIfPresent()
+    {
+        string oppoPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            ".agents", "skills", "cross-platform-1.0.0", "runs", "20261225-sonic-font",
+            "extracted", "OPPO_Sans_4.0", "OPPO Sans 4.0.ttf");
+
+        if (!File.Exists(oppoPath)) return;
+
+        var info = FontInspector.InspectFile(oppoPath);
+        Assert.Equal("OPPO Sans 4.0", info.FamilyName);
+        Assert.True(info.IsVariableFont);
+        Assert.True(info.Coverage.SupportsSimplifiedChinese);
+        Assert.True(info.Coverage.SupportsTraditionalChinese);
+        Assert.True(info.Coverage.TotalCodepoints > 25000);
+
+        // Rewrite into dual-face msyh.ttc in temp dir
+        string outTtc = Path.Combine(Path.GetTempPath(), $"wfs_oppo_msyh_{Guid.NewGuid():N}.ttc");
+        try
+        {
+            var f0 = SfntFont.LoadFromFile(oppoPath);
+            f0.ApplyFaceSpec(new FaceSpec(400, "Microsoft YaHei", "Regular", "Microsoft YaHei", "MicrosoftYaHei",
+                FamilyZhCn: "微软雅黑", FullNameZhCn: "微软雅黑"), keepVariableTables: true);
+
+            var f1 = SfntFont.LoadFromFile(oppoPath);
+            f1.ApplyFaceSpec(new FaceSpec(400, "Microsoft YaHei UI", "Regular", "Microsoft YaHei UI", "MicrosoftYaHeiUI",
+                FamilyZhCn: "Microsoft YaHei UI", FullNameZhCn: "Microsoft YaHei UI"), keepVariableTables: true);
+
+            TtcBuilder.BuildToFile(new[] { f0, f1 }, outTtc);
+
+            // Shared tables => size should stay ~1x OPPO Sans (22.7 MB), NOT 45 MB!
+            long origSize = new FileInfo(oppoPath).Length;
+            long ttcSize = new FileInfo(outTtc).Length;
+            Assert.True(ttcSize < origSize + 1024 * 1024, $"Expected shared TTC near {origSize} bytes, got {ttcSize}");
+
+            var r0 = SfntFont.LoadFromFile(outTtc, 0);
+            var r1 = SfntFont.LoadFromFile(outTtc, 1);
+            Assert.Equal("Microsoft YaHei", NameTableEditor.GetBestName(NameTableEditor.Parse(r0.Tables["name"]), 1));
+            Assert.Equal("Microsoft YaHei UI", NameTableEditor.GetBestName(NameTableEditor.Parse(r1.Tables["name"]), 1));
+        }
+        finally
+        {
+            if (File.Exists(outTtc)) File.Delete(outTtc);
+        }
+    }
+}

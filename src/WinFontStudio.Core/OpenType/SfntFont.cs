@@ -1,0 +1,204 @@
+using System.Buffers.Binary;
+using WinFontStudio.Core.Models;
+
+namespace WinFontStudio.Core.OpenType;
+
+public sealed class SfntFont
+{
+    public uint SfntVersion { get; private set; }
+    public Dictionary<string, byte[]> Tables { get; } = new(StringComparer.Ordinal);
+
+    public bool IsVariable => Tables.ContainsKey("fvar");
+
+    public static SfntFont LoadFromFile(string path, int faceIndex = 0)
+    {
+        byte[] data = File.ReadAllBytes(path);
+        return LoadFromBytes(data, faceIndex);
+    }
+
+    public static SfntFont LoadFromBytes(byte[] data, int faceIndex = 0)
+    {
+        if (data.Length < 12) throw new InvalidDataException("Font file too short.");
+
+        string magic = BigEndianIO.ReadTag(data, 0);
+        int sfntOffset = 0;
+
+        if (magic == "ttcf")
+        {
+            uint numFonts = BigEndianIO.ReadUInt32(data, 8);
+            if (faceIndex < 0 || faceIndex >= numFonts)
+                throw new ArgumentOutOfRangeException(nameof(faceIndex), $"TTC has {numFonts} faces.");
+            sfntOffset = checked((int)BigEndianIO.ReadUInt32(data, 12 + faceIndex * 4));
+        }
+
+        var font = new SfntFont
+        {
+            SfntVersion = BigEndianIO.ReadUInt32(data, sfntOffset)
+        };
+
+        ushort numTables = BigEndianIO.ReadUInt16(data, sfntOffset + 4);
+        int dirBase = sfntOffset + 12;
+
+        for (int i = 0; i < numTables; i++)
+        {
+            int entryOff = dirBase + i * 16;
+            if (entryOff + 16 > data.Length)
+                throw new InvalidDataException("Truncated SFNT table directory.");
+
+            string tag = BigEndianIO.ReadTag(data, entryOff);
+            uint offset = BigEndianIO.ReadUInt32(data, entryOff + 8);
+            uint length = BigEndianIO.ReadUInt32(data, entryOff + 12);
+
+            if ((long)offset + length > data.Length)
+                throw new InvalidDataException($"Table '{tag}' exceeds file length.");
+
+            byte[] bytes = new byte[length];
+            Buffer.BlockCopy(data, checked((int)offset), bytes, 0, checked((int)length));
+            font.Tables[tag] = bytes;
+        }
+
+        return font;
+    }
+
+    public SfntFont Clone()
+    {
+        var copy = new SfntFont { SfntVersion = SfntVersion };
+        foreach (var (tag, bytes) in Tables)
+        {
+            copy.Tables[tag] = bytes.ToArray();
+        }
+        return copy;
+    }
+
+    public void ApplyFaceSpec(FaceSpec spec, bool keepVariableTables)
+    {
+        if (!Tables.TryGetValue("name", out var origName))
+            throw new InvalidDataException("Font is missing required 'name' table.");
+
+        bool preserveVar = keepVariableTables && IsVariable;
+        Tables["name"] = NameTableEditor.Rewrite(origName, spec, preserveVar);
+
+        if (Tables.TryGetValue("OS/2", out var os2) && os2.Length >= 64)
+        {
+            var patched = os2.ToArray();
+            ushort os2Version = BigEndianIO.ReadUInt16(patched, 0);
+            BigEndianIO.WriteUInt16(patched, 4, (ushort)Math.Clamp(spec.TargetWeight, 1, 1000));
+
+            ushort fsSelection = spec.EffectiveFsSelection;
+            // Clear bits 7..9 (USE_TYPO_METRICS / WWS / OBLIQUE) when OS/2 version < 4
+            if (os2Version < 4)
+            {
+                fsSelection = (ushort)(fsSelection & ~0x0380);
+            }
+            BigEndianIO.WriteUInt16(patched, 62, fsSelection);
+            Tables["OS/2"] = patched;
+        }
+
+        if (Tables.TryGetValue("head", out var head) && head.Length >= 54)
+        {
+            var patched = head.ToArray();
+            BigEndianIO.WriteUInt16(patched, 44, spec.EffectiveMacStyle);
+            Tables["head"] = patched;
+        }
+
+        if (Tables.TryGetValue("post", out var post) && post.Length >= 8)
+        {
+            var patched = post.ToArray();
+            BigEndianIO.WriteInt32(patched, 4, 0); // upright italicAngle = 0
+            Tables["post"] = patched;
+        }
+
+        // Strip DSIG (invalid after modifying tables)
+        Tables.Remove("DSIG");
+
+        if (!preserveVar)
+        {
+            // When the source was already static-instanced (or pure static), ensure no dangling STAT/var tables
+            if (!Tables.ContainsKey("gvar"))
+            {
+                Tables.Remove("fvar");
+                Tables.Remove("STAT");
+                Tables.Remove("avar");
+                Tables.Remove("cvar");
+                Tables.Remove("HVAR");
+                Tables.Remove("MVAR");
+            }
+        }
+    }
+
+    public byte[] ToBytes()
+    {
+        var orderedTags = Tables.Keys.OrderBy(t => t, StringComparer.Ordinal).ToList();
+        ushort numTables = checked((ushort)orderedTags.Count);
+        (ushort searchRange, ushort entrySelector, ushort rangeShift) = ComputeSearchParams(numTables);
+
+        int headerSize = 12 + numTables * 16;
+        int totalSize = headerSize;
+        foreach (string tag in orderedTags)
+        {
+            totalSize += BigEndianIO.Pad4(Tables[tag].Length);
+        }
+
+        byte[] output = new byte[totalSize];
+        BigEndianIO.WriteUInt32(output, 0, SfntVersion);
+        BigEndianIO.WriteUInt16(output, 4, numTables);
+        BigEndianIO.WriteUInt16(output, 6, searchRange);
+        BigEndianIO.WriteUInt16(output, 8, entrySelector);
+        BigEndianIO.WriteUInt16(output, 10, rangeShift);
+
+        int cursor = headerSize;
+        int headOffset = -1;
+
+        for (int i = 0; i < numTables; i++)
+        {
+            string tag = orderedTags[i];
+            byte[] tableData = Tables[tag];
+            if (tag == "head" && tableData.Length >= 12)
+            {
+                headOffset = cursor;
+                // Zero checkSumAdjustment before computing checksum
+                tableData = tableData.ToArray();
+                BigEndianIO.WriteUInt32(tableData, 8, 0);
+            }
+
+            uint checksum = BigEndianIO.ComputeTableChecksum(tableData);
+            int recOff = 12 + i * 16;
+            BigEndianIO.WriteTag(output, recOff, tag);
+            BigEndianIO.WriteUInt32(output, recOff + 4, checksum);
+            BigEndianIO.WriteUInt32(output, recOff + 8, (uint)cursor);
+            BigEndianIO.WriteUInt32(output, recOff + 12, (uint)tableData.Length);
+
+            Buffer.BlockCopy(tableData, 0, output, cursor, tableData.Length);
+            cursor += BigEndianIO.Pad4(tableData.Length);
+        }
+
+        if (headOffset >= 0)
+        {
+            uint wholeChecksum = BigEndianIO.ComputeTableChecksum(output);
+            uint adjustment = unchecked(0xB1B0AFBAu - wholeChecksum);
+            BinaryPrimitives.WriteUInt32BigEndian(output.AsSpan(headOffset + 8, 4), adjustment);
+        }
+
+        return output;
+    }
+
+    public void SaveToFile(string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        File.WriteAllBytes(path, ToBytes());
+    }
+
+    internal static (ushort SearchRange, ushort EntrySelector, ushort RangeShift) ComputeSearchParams(ushort numTables)
+    {
+        int power = 1;
+        ushort entrySelector = 0;
+        while (power * 2 <= numTables)
+        {
+            power *= 2;
+            entrySelector++;
+        }
+        ushort searchRange = (ushort)(power * 16);
+        ushort rangeShift = (ushort)(numTables * 16 - searchRange);
+        return (searchRange, entrySelector, rangeShift);
+    }
+}
