@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -9,6 +11,13 @@ namespace WinFontStudio.App;
 
 public sealed partial class MainWindow : Window
 {
+    private const double InitialWidthDip = 1260;
+    private const double InitialHeightDip = 840;
+    private const double InitialMarginDip = 16;
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(IntPtr hwnd);
+
     private int _themeMode; // 0 = Default, 1 = Light, 2 = Dark
 
     public MainWindow()
@@ -17,9 +26,10 @@ public sealed partial class MainWindow : Window
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
 
+        ApplyInitialWindowBounds();
+
         try
         {
-            AppWindow.Resize(new SizeInt32(1260, 840));
             string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "WinFontStudio.ico");
             if (File.Exists(iconPath))
             {
@@ -34,6 +44,35 @@ public sealed partial class MainWindow : Window
 
         NavView.SelectedItem = NavView.MenuItems[0];
         ContentFrame.Navigate(typeof(ReplacePage));
+    }
+
+    private void ApplyInitialWindowBounds()
+    {
+        try
+        {
+            IntPtr hwnd = Win32Interop.GetWindowFromWindowId(AppWindow.Id);
+            uint dpi = hwnd != IntPtr.Zero ? GetDpiForWindow(hwnd) : 96;
+            if (dpi == 0) dpi = 96;
+
+            double scale = dpi / 96.0;
+            RectInt32 workArea = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
+            int margin = (int)Math.Round(InitialMarginDip * scale);
+
+            int maxWidth = Math.Max(1, workArea.Width - margin * 2);
+            int maxHeight = Math.Max(1, workArea.Height - margin * 2);
+            int width = Math.Min((int)Math.Round(InitialWidthDip * scale), maxWidth);
+            int height = Math.Min((int)Math.Round(InitialHeightDip * scale), maxHeight);
+
+            AppWindow.Resize(new SizeInt32(width, height));
+            AppWindow.Move(new PointInt32(
+                workArea.X + (workArea.Width - width) / 2,
+                workArea.Y + (workArea.Height - height) / 2));
+        }
+        catch
+        {
+            try { AppWindow.Resize(new SizeInt32((int)InitialWidthDip, (int)InitialHeightDip)); }
+            catch { /* ignore if unsupported */ }
+        }
     }
 
     public void NavigateTo(string tag)
