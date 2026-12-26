@@ -47,7 +47,7 @@ irm https://raw.githubusercontent.com/yuantongkang/WinFontStudio/main/scripts/in
 - **`WinFontStudio-win-x64.exe`**：绝大多数 Intel / AMD 电脑（推荐）
 - **`WinFontStudio-win-arm64.exe`**：ARM 处理器 Windows 11 电脑
 
-> 提示：由于个人开源工具没有购买商业签名证书，浏览器下载后首次双击可能弹出 Windows 安全提示，点击「更多信息 → 仍要运行」即可；如果弹窗异常，直接用上面的方式一，或右键文件「属性 → 勾选解除锁定」即可打开。
+> 提示：浏览器下载后首次双击可能弹出 Windows 安全提示，点击「更多信息 → 仍要运行」即可；如果弹窗异常，直接用上面的方式一，或右键文件「属性 → 勾选解除锁定」即可打开。代码签名政策见 [Code signing policy](#code-signing-policy)。
 
 ## 替换系统字体步骤（4 步搞定）
 
@@ -101,6 +101,20 @@ irm https://raw.githubusercontent.com/yuantongkang/WinFontStudio/main/scripts/in
 - **字体清晰度与平滑调优**：调节 Windows ClearType、笔画浓淡和对比度，改善发虚、发细、发毛问题，提供浅色/深色背景实时预览。
 - **高可靠备份与还原**：自动锁定原厂字体基线，支持备份压缩包导出/导入，并提供 Windows 高级启动恢复脚本。
 - **效果验收与排查工具**：直观展示各系统字体当前实际渲染效果，支持查看哪些程序占用了字体以及修复字体权限。
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- **Committers and reviewers:** [yuantongkang](https://github.com/yuantongkang)
+- **Approvers:** [yuantongkang](https://github.com/yuantongkang)
+- Release binaries are built by GitHub Actions from tagged commits and signed only after manual approval by the approver.
+
+### Privacy
+
+本程序不会向其他联网系统传输任何信息，除非用户明确请求或操作。程序没有遥测、统计或自动检查更新；只有在你主动点击下载字体时，才会访问内置字体的官方地址或你填写的字体 URL。内置字体由 OPPO、华为、小米、Google / Adobe、LXGW 等第三方提供，下载时适用对应网站的服务条款与隐私政策。
+
+This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
 
 ## 本地源码构建
 

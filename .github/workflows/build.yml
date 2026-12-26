@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   test:
@@ -51,6 +52,19 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Resolve app version
+        id: version
+        shell: pwsh
+        run: |
+          $ref = "${{ github.ref }}"
+          if ($ref -match '^refs/tags/v(.+)$') {
+            $version = $Matches[1]
+          } else {
+            $version = '0.1.5'
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Host "App version: $version"
+
       - name: Restore WinUI 3 App
         run: >
           dotnet restore src/WinFontStudio.App/WinFontStudio.App.csproj
@@ -74,7 +88,55 @@ jobs:
           -p:DebugSymbols=false
           -p:GenerateAppxPackageOnBuild=false
           -p:PublishReadyToRun=false
+          -p:Version=${{ steps.version.outputs.version }}
           -o artifacts/payload-${{ matrix.rid }}
+
+      # ---- Optional SignPath code signing (enabled on v* tags when repo var SIGNPATH_ENABLED=true) ----
+      - name: Stage inner app exe for SignPath
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ENABLED == 'true' }}
+        shell: pwsh
+        run: |
+          $stage = "artifacts/sign-inner-${{ matrix.rid }}"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "artifacts/payload-${{ matrix.rid }}/WinFontStudio.exe" "$stage/WinFontStudio.exe" -Force
+
+      - name: Upload unsigned inner app exe
+        id: upload-inner
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ENABLED == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-inner-${{ matrix.rid }}
+          path: artifacts/sign-inner-${{ matrix.rid }}/WinFontStudio.exe
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Sign inner app exe with SignPath
+        id: sign-inner
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ENABLED == 'true' }}
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: '${{ secrets.SIGNPATH_API_TOKEN }}'
+          organization-id: '${{ vars.SIGNPATH_ORG_ID }}'
+          project-slug: '${{ vars.SIGNPATH_PROJECT_SLUG }}'
+          signing-policy-slug: '${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}'
+          artifact-configuration-slug: '${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}'
+          github-artifact-id: '${{ steps.upload-inner.outputs.artifact-id }}'
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: artifacts/signed-inner-${{ matrix.rid }}
+          parameters: |
+            version: "${{ steps.version.outputs.version }}"
+
+      - name: Use signed inner app exe
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ENABLED == 'true' }}
+        shell: pwsh
+        run: |
+          $signed = Get-ChildItem "artifacts/signed-inner-${{ matrix.rid }}" -Recurse -Filter WinFontStudio.exe | Select-Object -First 1
+          if (-not $signed) { throw "Signed inner exe not found" }
+          $signature = Get-AuthenticodeSignature -FilePath $signed.FullName
+          if ($signature.Status -ne 'Valid') { throw "Inner exe signature invalid: $($signature.Status)" }
+          Copy-Item $signed.FullName "artifacts/payload-${{ matrix.rid }}/WinFontStudio.exe" -Force
+          Write-Host "Inner exe signed: $($signature.SignerCertificate.Subject)"
 
       - name: Prune & Pack Payload (LZMA + BCJ)
         shell: pwsh
@@ -92,11 +154,66 @@ jobs:
             -c Release `
             -r ${{ matrix.rid }} `
             -p:PublishAot=true `
+            -p:Version=${{ steps.version.outputs.version }} `
             -p:PayloadPath="$payload" `
             -o "$outDir"
 
+          Copy-Item -LiteralPath "$outDir/WinFontStudio.exe" -Destination "artifacts/WinFontStudio-${{ matrix.rid }}.exe" -Force
+          Write-Host "Single-file EXE built: artifacts/WinFontStudio-${{ matrix.rid }}.exe"
+
+      # ---- Optional SignPath code signing for the outer single-file exe ----
+      - name: Stage outer exe for SignPath
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ENABLED == 'true' }}
+        shell: pwsh
+        run: |
+          $stage = "artifacts/sign-outer-${{ matrix.rid }}"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "artifacts/WinFontStudio-${{ matrix.rid }}.exe" "$stage/WinFontStudio.exe" -Force
+
+      - name: Upload unsigned outer exe
+        id: upload-outer
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ENABLED == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-outer-${{ matrix.rid }}
+          path: artifacts/sign-outer-${{ matrix.rid }}/WinFontStudio.exe
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Sign outer exe with SignPath
+        id: sign-outer
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ENABLED == 'true' }}
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: '${{ secrets.SIGNPATH_API_TOKEN }}'
+          organization-id: '${{ vars.SIGNPATH_ORG_ID }}'
+          project-slug: '${{ vars.SIGNPATH_PROJECT_SLUG }}'
+          signing-policy-slug: '${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}'
+          artifact-configuration-slug: '${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}'
+          github-artifact-id: '${{ steps.upload-outer.outputs.artifact-id }}'
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: artifacts/signed-outer-${{ matrix.rid }}
+          parameters: |
+            version: "${{ steps.version.outputs.version }}"
+
+      - name: Use signed outer exe
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ENABLED == 'true' }}
+        shell: pwsh
+        run: |
+          $signed = Get-ChildItem "artifacts/signed-outer-${{ matrix.rid }}" -Recurse -Filter WinFontStudio.exe | Select-Object -First 1
+          if (-not $signed) { throw "Signed outer exe not found" }
+          $signature = Get-AuthenticodeSignature -FilePath $signed.FullName
+          if ($signature.Status -ne 'Valid') { throw "Outer exe signature invalid: $($signature.Status)" }
+          Copy-Item $signed.FullName "artifacts/WinFontStudio-${{ matrix.rid }}.exe" -Force
+          Write-Host "Outer exe signed: $($signature.SignerCertificate.Subject)"
+
+      - name: Hash and verify final EXE
+        shell: pwsh
+        run: |
           $finalExe = "artifacts/WinFontStudio-${{ matrix.rid }}.exe"
-          Copy-Item -LiteralPath "$outDir/WinFontStudio.exe" -Destination $finalExe -Force
+          $info = [System.Diagnostics.FileVersionInfo]::GetVersionInfo((Resolve-Path $finalExe).Path)
+          Write-Host "ProductName=$($info.ProductName) ProductVersion=$($info.ProductVersion) FileVersion=$($info.FileVersion)"
           $exeMB = [math]::Round(((Get-Item $finalExe).Length / 1MB), 2)
           $hash = (Get-FileHash -Path $finalExe -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  WinFontStudio-${{ matrix.rid }}.exe" | Set-Content -Path "artifacts/WinFontStudio-${{ matrix.rid }}.sha256" -Encoding UTF8
@@ -117,10 +234,11 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - name: Download all artifacts
+      - name: Download final artifacts
         uses: actions/download-artifact@v8
         with:
           path: dist
+          pattern: WinFontStudio-*
           merge-multiple: true
 
       - name: Create Release with Assets
