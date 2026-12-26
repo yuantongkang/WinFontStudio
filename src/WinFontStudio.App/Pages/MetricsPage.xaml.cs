@@ -18,6 +18,7 @@ public sealed partial class MetricsPage : Page
     public MetricsPage()
     {
         InitializeComponent();
+        PageScroll.SizeChanged += (_, e) => PageContent.Width = Math.Max(0, Math.Min(e.NewSize.Width, 980));
         LoadAvailableFonts();
         LoadCurrentMetrics();
     }

@@ -13,6 +13,7 @@ public sealed partial class RenderingPage : Page
     public RenderingPage()
     {
         InitializeComponent();
+        PageScroll.SizeChanged += (_, e) => PageContent.Width = Math.Max(0, Math.Min(e.NewSize.Width, 980));
         LoadCurrent();
     }
 
