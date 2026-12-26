@@ -180,7 +180,7 @@ public sealed partial class DirectWriteFontProbeService
                         fullPath,
                         faceIndex,
                         weight,
-                        $"DirectWrite 命中 {displayLeaf} (wght={weight})");
+                        $"命中字重 {weight}");
                 }
 
                 return new DirectWriteProbeEntry(familyName, true, "(非本地字体)", "-", faceIndex, weight, "非本地文件加载器");

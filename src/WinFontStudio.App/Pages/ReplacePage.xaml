@@ -9,9 +9,9 @@
 
             <!-- Header -->
             <StackPanel Spacing="4">
-                <TextBlock Text="系统字体根源替换" Style="{StaticResource TitleTextBlockStyle}" />
+                <TextBlock Text="替换系统字体" Style="{StaticResource TitleTextBlockStyle}" />
                 <TextBlock
-                    Text="内置国内主流免费可商用字体直链，通过重写 OpenType 内部族名/字重与双 Face TTC、联动 Win11 可变字体与注册表，实现彻底全系统替换。"
+                    Text="选择内置字体或本地字体，自动备份并替换系统字体，重启后生效。"
                     Style="{StaticResource BodyTextBlockStyle}"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     TextWrapping="Wrap" />
@@ -24,8 +24,8 @@
                 <StackPanel Spacing="12">
                     <Grid>
                         <StackPanel Spacing="2">
-                            <TextBlock Text="1. 一键下载内置国内主流字体（官方直链）" Style="{StaticResource SubtitleTextBlockStyle}" />
-                            <TextBlock Text="点击即可自动下载、解压并智能识别多字重家族（如鸿蒙 / 小米多静态字重自动映射）"
+                            <TextBlock Text="1. 选择字体" Style="{StaticResource SubtitleTextBlockStyle}" />
+                            <TextBlock Text="内置字体从官方地址下载，也可以导入本地文件或粘贴下载链接。"
                                        Style="{StaticResource CaptionTextBlockStyle}"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         </StackPanel>
@@ -84,11 +84,11 @@
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <TextBox x:Name="CustomUrlBox" Grid.Column="0" PlaceholderText="粘贴任意字体直链 URL（.zip / .ttf / .otf），或直接拖放字体文件/压缩包到此区域..." />
-                                <Button Grid.Column="1" Content="从 URL 下载" Click="DownloadCustomUrl_Click" />
+                                <TextBox x:Name="CustomUrlBox" Grid.Column="0" PlaceholderText="粘贴字体下载链接（.zip / .ttf / .otf），或将字体文件拖到此处" />
+                                <Button Grid.Column="1" Content="下载链接" Click="DownloadCustomUrl_Click" />
                                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
-                                    <Button Content="选本地文件/ZIP" Click="PickLocalFile_Click" />
-                                    <Button Content="选多字重文件夹" Click="PickLocalFolder_Click" />
+                                    <Button Content="选择文件" Click="PickLocalFile_Click" />
+                                    <Button Content="选择字体文件夹" Click="PickLocalFolder_Click" />
                                 </StackPanel>
                             </Grid>
                         </StackPanel>
@@ -111,9 +111,9 @@
 
                     <Border Style="{StaticResource SubCardStyle}">
                         <StackPanel Spacing="6">
-                            <TextBlock x:Name="PreviewHeading" Text="Windows 11 系统界面标题 · 极致清晰 0123456789" FontSize="24" />
-                            <TextBlock x:Name="PreviewBody" Text="设置、文件资源管理器、任务管理器、开始菜单与通知中心 — The quick brown fox jumps over 1234567890." FontSize="15" TextWrapping="Wrap" />
-                            <TextBlock x:Name="PreviewSmall" Text="小字号 12px 清晰度预览：简体中文 / 繁體中文 / 标点符号：「」（）【】《》—…，。！？" FontSize="12"
+                            <TextBlock x:Name="PreviewHeading" Text="Windows 11 界面字体预览 0123456789" FontSize="24" />
+                            <TextBlock x:Name="PreviewBody" Text="设置、文件资源管理器、任务管理器、开始菜单与通知中心。The quick brown fox jumps over 1234567890." FontSize="15" TextWrapping="Wrap" />
+                            <TextBlock x:Name="PreviewSmall" Text="小字号预览：简体中文 / 繁體中文 / 标点「」（）【】《》—…，。！？" FontSize="12"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>
@@ -123,11 +123,11 @@
             <!-- Replacement Depth & Aggressive Strategy -->
             <Border Style="{StaticResource SectionCardStyle}">
                 <StackPanel Spacing="14">
-                    <TextBlock Text="2. 替换激进程度与底层策略" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock Text="2. 替换范围与选项" Style="{StaticResource SubtitleTextBlockStyle}" />
 
                     <RadioButtons x:Name="PresetRadios" MaxColumns="2" SelectionChanged="PresetRadios_SelectionChanged">
-                        <RadioButton Tag="AggressiveFull" Content="激进全量覆盖（推荐：核心 UI + 网页/Office 常用字体 + 楷仿/思源）" IsChecked="True" />
-                        <RadioButton Tag="CoreSystemUi" Content="核心系统 UI（Win11 可变字体 + Segoe UI + 微软雅黑 + 宋黑等线 + 对话框）" />
+                        <RadioButton Tag="AggressiveFull" Content="全量替换（推荐：系统界面 + 网页 / Office 字体）" IsChecked="True" />
+                        <RadioButton Tag="CoreSystemUi" Content="仅替换系统界面字体" />
                     </RadioButtons>
 
                     <Grid ColumnSpacing="24" RowSpacing="8">
@@ -141,14 +141,14 @@
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
-                        <CheckBox x:Name="ChkIncludeMono" Grid.Row="0" Grid.Column="0" Content="连等宽/终端字体一起替换（Consolas / Courier New）" Checked="OptionCheck_Changed" Unchecked="OptionCheck_Changed" />
-                        <CheckBox x:Name="ChkCleanItalics" Grid.Row="0" Grid.Column="1" Content="清理原生斜体文件（由系统用新字体自动合成斜体）" IsChecked="True" Checked="OptionCheck_Changed" Unchecked="OptionCheck_Changed" />
+                        <CheckBox x:Name="ChkIncludeMono" Grid.Row="0" Grid.Column="0" Content="同时替换等宽字体（Consolas、Courier New）" Checked="OptionCheck_Changed" Unchecked="OptionCheck_Changed" />
+                        <CheckBox x:Name="ChkCleanItalics" Grid.Row="0" Grid.Column="1" Content="清理原版斜体（由系统自动合成）" IsChecked="True" Checked="OptionCheck_Changed" Unchecked="OptionCheck_Changed" />
 
-                        <CheckBox x:Name="ChkFontLink" Grid.Row="1" Grid.Column="0" Content="置顶注册表 FontLink 回退链（中英混排优先命中）" IsChecked="True" Checked="OptionCheck_Changed" Unchecked="OptionCheck_Changed" />
-                        <CheckBox x:Name="ChkFontSubstitutes" Grid.Row="1" Grid.Column="1" Content="更新 FontSubstitutes（MS Shell Dlg / Dlg 2）" IsChecked="True" Checked="OptionCheck_Changed" Unchecked="OptionCheck_Changed" />
+                        <CheckBox x:Name="ChkFontLink" Grid.Row="1" Grid.Column="0" Content="更新字体回退链（FontLink）" IsChecked="True" Checked="OptionCheck_Changed" Unchecked="OptionCheck_Changed" />
+                        <CheckBox x:Name="ChkFontSubstitutes" Grid.Row="1" Grid.Column="1" Content="更新旧程序字体映射（FontSubstitutes）" IsChecked="True" Checked="OptionCheck_Changed" Unchecked="OptionCheck_Changed" />
 
-                        <CheckBox x:Name="ChkWindowMetrics" Grid.Row="2" Grid.Column="0" Content="同步修改 6 项 WindowMetrics（noMeiryoUI 样式）" IsChecked="True" Checked="OptionCheck_Changed" Unchecked="OptionCheck_Changed" />
-                        <CheckBox x:Name="ChkClearCache" Grid.Row="2" Grid.Column="1" Content="部署后深度清理 FontCache 系统字体缓存" IsChecked="True" Checked="OptionCheck_Changed" Unchecked="OptionCheck_Changed" />
+                        <CheckBox x:Name="ChkWindowMetrics" Grid.Row="2" Grid.Column="0" Content="同步调整界面字体与字号（WindowMetrics）" IsChecked="True" Checked="OptionCheck_Changed" Unchecked="OptionCheck_Changed" />
+                        <CheckBox x:Name="ChkClearCache" Grid.Row="2" Grid.Column="1" Content="清理字体缓存（FontCache）" IsChecked="True" Checked="OptionCheck_Changed" Unchecked="OptionCheck_Changed" />
                     </Grid>
 
                     <TextBlock x:Name="PlanSummaryText" Style="{StaticResource CaptionTextBlockStyle}"
@@ -160,11 +160,11 @@
             <Border Style="{StaticResource SectionCardStyle}">
                 <StackPanel Spacing="12">
                     <StackPanel Orientation="Horizontal" Spacing="12">
-                        <Button x:Name="BtnDeploy" Content="一键备份并彻底部署替换" Style="{StaticResource AccentButtonStyle}" Click="Deploy_Click" />
-                        <Button x:Name="BtnExportPack" Content="仅导出独立替换包（FontsReplace 模式）" Click="ExportPackage_Click" />
-                        <Button x:Name="BtnCustomizeTargets" Content="精细查看/自定义字体清单" Click="OpenTargets_Click" />
-                        <Button x:Name="BtnCancelTask" Content="取消任务" Visibility="Collapsed" Click="CancelTask_Click" />
-                        <Button x:Name="BtnRebootNow" Content="立即重启使字体生效" Visibility="Collapsed" Style="{StaticResource AccentButtonStyle}" Click="RebootNow_Click" />
+                        <Button x:Name="BtnDeploy" Content="备份并替换" Style="{StaticResource AccentButtonStyle}" Click="Deploy_Click" />
+                        <Button x:Name="BtnExportPack" Content="仅导出替换包" Click="ExportPackage_Click" />
+                        <Button x:Name="BtnCustomizeTargets" Content="查看字体清单" Click="OpenTargets_Click" />
+                        <Button x:Name="BtnCancelTask" Content="取消" Visibility="Collapsed" Click="CancelTask_Click" />
+                        <Button x:Name="BtnRebootNow" Content="立即重启" Visibility="Collapsed" Style="{StaticResource AccentButtonStyle}" Click="RebootNow_Click" />
                     </StackPanel>
 
                     <Grid ColumnSpacing="10">
@@ -189,7 +189,7 @@
                         Height="140"
                         FontFamily="Consolas"
                         FontSize="12"
-                        PlaceholderText="操作日志将实时显示在此处..."
+                        PlaceholderText="运行日志"
                         ScrollViewer.VerticalScrollBarVisibility="Auto" />
                 </StackPanel>
             </Border>

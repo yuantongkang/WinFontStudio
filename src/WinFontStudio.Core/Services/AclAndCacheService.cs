@@ -266,16 +266,16 @@ public sealed partial class AclAndCacheService
         }
 
         RegistryFontService.RunNative("sc.exe", new[] { "start", "FontCache" });
-        return (deleted, $"已清理 {deleted} 个系统字体缓存文件并重启 FontCache 服务。");
+        return (deleted, $"已清理 {deleted} 个缓存文件并重启 FontCache 服务。");
     }
 
     public string GetFontCacheServiceStatus()
     {
-        if (!OperatingSystem.IsWindows()) return "N/A";
+        if (!OperatingSystem.IsWindows()) return "不适用";
         var (_, output) = RegistryFontService.RunNative("sc.exe", new[] { "query", "FontCache" });
-        if (output.Contains("RUNNING", StringComparison.OrdinalIgnoreCase)) return "Running";
-        if (output.Contains("STOPPED", StringComparison.OrdinalIgnoreCase)) return "Stopped";
-        return "Unknown";
+        if (output.Contains("RUNNING", StringComparison.OrdinalIgnoreCase)) return "运行中";
+        if (output.Contains("STOPPED", StringComparison.OrdinalIgnoreCase)) return "已停止";
+        return "未知";
     }
 
     public void TriggerSystemReboot(int delaySeconds = 5, string reason = "WinFontStudio 系统字体替换/还原生效重启")

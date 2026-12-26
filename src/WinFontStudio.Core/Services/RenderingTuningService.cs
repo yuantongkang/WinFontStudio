@@ -121,11 +121,11 @@ public sealed class RenderingTuningService
             {
                 snap.MacTypeDetected = true;
                 snap.MacTypeInstallPath = Path.GetDirectoryName(p);
-                snap.MacTypeServiceStatus = "已检测到本机安装 MacType";
+                snap.MacTypeServiceStatus = "检测到已安装 MacType";
                 return;
             }
         }
         snap.MacTypeDetected = false;
-        snap.MacTypeServiceStatus = "未检测到 MacType（当前由 Windows ClearType / DirectWrite 渲染）";
+        snap.MacTypeServiceStatus = "使用 Windows 自带的 ClearType / DirectWrite 渲染";
     }
 }

@@ -8,8 +8,8 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel Spacing="16" MaxWidth="1040" Padding="0,0,12,24">
             <StackPanel Spacing="4">
-                <TextBlock Text="系统验收与 Windows 11 高级工具" Style="{StaticResource TitleTextBlockStyle}" />
-                <TextBlock Text="通过原生 DirectWrite COM 接口实时核对字体族映射与磁盘 SHA-256，使用 Restart Manager 扫描文件占用进程，并支持 ACL 修复与 WinRE 高级启动应急恢复。"
+                <TextBlock Text="验证与高级工具" Style="{StaticResource TitleTextBlockStyle}" />
+                <TextBlock Text="查看字体替换结果，检查文件占用，并处理权限、缓存和恢复环境。"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
             </StackPanel>
 
@@ -18,21 +18,21 @@
             <!-- 1. Live WinUI 3 / DirectWrite System Font Verification Matrix -->
             <Border Style="{StaticResource SectionCardStyle}">
                 <StackPanel Spacing="10">
-                    <TextBlock Text="1. 系统核心字体族实时渲染对照（DirectWrite / WinUI 3 实景）" Style="{StaticResource SubtitleTextBlockStyle}" />
-                    <TextBlock Text="以下每行均直接调用对应 Windows 11 系统字体族名渲染；彻底替换生效后，各行字形应统一为你的目标字体。"
+                    <TextBlock Text="1. 字体渲染预览" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock Text="按 Windows 11 系统字体名称分别显示，替换生效后会统一变成新字体。"
                                FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
 
                     <Border Style="{StaticResource SubCardStyle}">
                         <StackPanel Spacing="8">
                             <TextBlock FontFamily="Segoe UI Variable Text" FontSize="17" Text="[Segoe UI Variable Text] 设置、开始菜单、文件资源管理器 0123456789 ABCxyz" />
-                            <TextBlock FontFamily="Segoe UI Variable Display" FontSize="20" FontWeight="SemiBold" Text="[Segoe UI Variable Display] Windows 11 大标题展示文字 0123456789" />
-                            <TextBlock FontFamily="Segoe UI" FontSize="16" Text="[Segoe UI] 全局标准界面字体 · The quick brown fox 0123456789" />
-                            <TextBlock FontFamily="Microsoft YaHei UI" FontSize="16" Text="[Microsoft YaHei UI] 微软雅黑界面字体 · 任务管理器与控制面板" />
-                            <TextBlock FontFamily="SimSun" FontSize="16" Text="[SimSun] 宋体替换验证 · 简体中文 / 繁體中文 0123456789" />
-                            <TextBlock FontFamily="SimHei" FontSize="16" Text="[SimHei] 黑体替换验证 · 现代清晰无衬线笔画 0123456789" />
-                            <TextBlock FontFamily="DengXian" FontSize="16" Text="[DengXian] 等线替换验证 · 文档与表格正文预览" />
-                            <TextBlock FontFamily="Tahoma" FontSize="16" Text="[Tahoma] 经典 Win32 对话框 MS Shell Dlg 2 验证" />
-                            <TextBlock FontFamily="Consolas" FontSize="15" Text="[Consolas] 终端与记事本字体对照 const x = 1234567890;" />
+                            <TextBlock FontFamily="Segoe UI Variable Display" FontSize="20" FontWeight="SemiBold" Text="[Segoe UI Variable Display] Windows 11 标题文字 0123456789" />
+                            <TextBlock FontFamily="Segoe UI" FontSize="16" Text="[Segoe UI] 界面文字 The quick brown fox 0123456789" />
+                            <TextBlock FontFamily="Microsoft YaHei UI" FontSize="16" Text="[Microsoft YaHei UI] 微软雅黑 · 任务管理器与控制面板" />
+                            <TextBlock FontFamily="SimSun" FontSize="16" Text="[SimSun] 宋体 · 简体中文 / 繁體中文 0123456789" />
+                            <TextBlock FontFamily="SimHei" FontSize="16" Text="[SimHei] 黑体预览 0123456789" />
+                            <TextBlock FontFamily="DengXian" FontSize="16" Text="[DengXian] 等线 · 文档与表格正文" />
+                            <TextBlock FontFamily="Tahoma" FontSize="16" Text="[Tahoma] 经典对话框 MS Shell Dlg 2" />
+                            <TextBlock FontFamily="Consolas" FontSize="15" Text="[Consolas] 等宽字体 const x = 1234567890;" />
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -43,11 +43,11 @@
                 <StackPanel Spacing="10">
                     <Grid>
                         <StackPanel>
-                            <TextBlock Text="2. 原生 DirectWrite (dwrite.dll) 实时解析诊断" Style="{StaticResource SubtitleTextBlockStyle}" />
-                            <TextBlock Text="直接查询 Windows 11 系统字体集合，显示每个字体族当前实际命中的磁盘文件与 TTC Face 编号。"
+                            <TextBlock Text="2. 当前字体映射" Style="{StaticResource SubtitleTextBlockStyle}" />
+                            <TextBlock Text="查看每个字体族实际使用的文件和 TTC 序号。"
                                        FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         </StackPanel>
-                        <Button Content="立即探测 DirectWrite" HorizontalAlignment="Right" VerticalAlignment="Center" Click="ProbeDirectWrite_Click" />
+                        <Button Content="重新检测" HorizontalAlignment="Right" VerticalAlignment="Center" Click="ProbeDirectWrite_Click" />
                     </Grid>
 
                     <ListView x:Name="DirectWriteListView" MaxHeight="240" SelectionMode="None">
@@ -74,10 +74,10 @@
                 <StackPanel Spacing="12">
                     <Grid>
                         <StackPanel>
-                            <TextBlock Text="3. 磁盘 SHA-256 与 Windows 更新漂移核验" Style="{StaticResource SubtitleTextBlockStyle}" />
+                            <TextBlock Text="3. 文件校验" Style="{StaticResource SubtitleTextBlockStyle}" />
                             <TextBlock x:Name="VerifySummaryText" FontSize="12" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                         </StackPanel>
-                        <Button Content="运行全面核验" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Right" VerticalAlignment="Center" Click="RunVerify_Click" />
+                        <Button Content="重新核验" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Right" VerticalAlignment="Center" Click="RunVerify_Click" />
                     </Grid>
 
                     <ListView x:Name="VerifyListView" MaxHeight="220" SelectionMode="None">
@@ -103,73 +103,73 @@
 
             <!-- 4. Win11 Native Fluent 2 SettingsCards (CommunityToolkit.WinUI) -->
             <StackPanel Spacing="8">
-                <TextBlock Text="4. 部署引擎与 Windows 11 维护工具箱" Style="{StaticResource SubtitleTextBlockStyle}" />
+                <TextBlock Text="4. 替换方式与维护工具" Style="{StaticResource SubtitleTextBlockStyle}" />
 
                 <controls:SettingsExpander
-                    Header="文件替换执行引擎"
-                    Description="默认使用 Windows 启动前 SMSS 原子替换（MoveFileEx），零文件锁死、无需强杀工作软件">
+                    Header="替换方式"
+                    Description="默认在下次启动时自动替换字体文件，不需要关闭正在使用的程序。">
                     <controls:SettingsExpander.HeaderIcon>
                         <FontIcon Glyph="&#xE9F5;" />
                     </controls:SettingsExpander.HeaderIcon>
                     <controls:SettingsExpander.Items>
-                        <controls:SettingsCard Header="替换模式选择">
+                        <controls:SettingsCard Header="替换模式">
                             <RadioButtons x:Name="ExecModeRadios" SelectionChanged="ExecModeRadios_SelectionChanged">
-                                <RadioButton Tag="BootAtomic" Content="启动前原子替换（MoveFileEx PendingFileRenameOperations，推荐）" IsChecked="True" />
-                                <RadioButton Tag="HotSwap" Content="强制热替换 + 锁定自动降级重启" />
+                                <RadioButton Tag="BootAtomic" Content="重启前替换（推荐）" IsChecked="True" />
+                                <RadioButton Tag="HotSwap" Content="立即热替换（失败时改为重启替换）" />
                             </RadioButtons>
                         </controls:SettingsCard>
-                        <controls:SettingsCard Header="热替换时临时重启 explorer.exe" Description="仅在启用热替换模式时生效">
+                        <controls:SettingsCard Header="热替换时重启 explorer.exe" Description="仅在热替换模式下有效">
                             <ToggleSwitch x:Name="ToggleKillExplorer" Toggled="AdvancedOpt_Toggled" />
                         </controls:SettingsCard>
-                        <controls:SettingsCard Header="优先调用本机 Python fontTools 静态化引擎" Description="单文件可变字体（如 OPPO Sans 4.0）可生成 300/350/400/600/700 精确静态字重">
+                        <controls:SettingsCard Header="优先使用 fontTools 生成静态字重" Description="可变字体可生成 300–700 的多个静态字重">
                             <ToggleSwitch x:Name="TogglePreferFontTools" IsOn="True" Toggled="AdvancedOpt_Toggled" />
                         </controls:SettingsCard>
                     </controls:SettingsExpander.Items>
                 </controls:SettingsExpander>
 
                 <controls:SettingsCard
-                    Header="扫描当前锁定系统字体的 Windows 进程（Restart Manager）"
-                    Description="实时检测 fontdrvhost / explorer / dwm 等哪些进程正占用 C:\Windows\Fonts 核心字体">
+                    Header="检查占用字体的程序"
+                    Description="查看哪些进程正在使用系统字体">
                     <controls:SettingsCard.HeaderIcon>
                         <FontIcon Glyph="&#xE721;" />
                     </controls:SettingsCard.HeaderIcon>
-                    <Button Content="扫描占用进程" Click="ScanLocks_Click" />
+                    <Button Content="检查占用" Click="ScanLocks_Click" />
                 </controls:SettingsCard>
 
                 <controls:SettingsCard
-                    Header="还原已替换系统字体的标准 TrustedInstaller ACL"
-                    Description="重启生效后一键将字体文件所有者与访问控制列表恢复为 NT SERVICE\TrustedInstaller 标准安全策略">
+                    Header="恢复系统字体标准权限"
+                    Description="改回 NT SERVICE\TrustedInstaller 所有者和权限">
                     <controls:SettingsCard.HeaderIcon>
                         <FontIcon Glyph="&#xE72E;" />
                     </controls:SettingsCard.HeaderIcon>
-                    <Button Content="修复标准 ACL" Click="FixAcls_Click" />
+                    <Button Content="恢复权限" Click="FixAcls_Click" />
                 </controls:SettingsCard>
 
                 <controls:SettingsCard
-                    Header="深度清理 Windows 11 系统字体缓存"
-                    Description="停止 FontCache 服务、清除 LocalService\FontCache 与 FNTCACHE.DAT 并重建">
+                    Header="清理系统字体缓存"
+                    Description="停止 FontCache 服务并清除缓存文件">
                     <controls:SettingsCard.HeaderIcon>
                         <FontIcon Glyph="&#xE74D;" />
                     </controls:SettingsCard.HeaderIcon>
-                    <Button Content="清理字体缓存" Click="ClearCache_Click" />
+                    <Button Content="清理缓存" Click="ClearCache_Click" />
                 </controls:SettingsCard>
 
                 <controls:SettingsCard
-                    Header="检测本机 Python fontTools 静态化引擎"
-                    Description="检查系统是否安装了 Python + fontTools（鸿蒙/小米原生多静态字重无需此组件）">
+                    Header="检测本机 fontTools"
+                    Description="检查 Python 和 fontTools 是否可用">
                     <controls:SettingsCard.HeaderIcon>
                         <FontIcon Glyph="&#xE943;" />
                     </controls:SettingsCard.HeaderIcon>
-                    <Button Content="检测 fontTools" Click="ProbeFontTools_Click" />
+                    <Button Content="开始检测" Click="ProbeFontTools_Click" />
                 </controls:SettingsCard>
 
                 <controls:SettingsCard
-                    Header="重启进入 Windows 11 高级启动（WinRE 恢复环境）"
-                    Description="若极端情况下需在恢复命令行执行离线覆盖/恢复，备份与替换包目录已自动生成自动识别盘符的 WinRE-Apply.cmd / WinRE-Restore.cmd">
+                    Header="重启到 Windows 恢复环境"
+                    Description="需要离线恢复时使用，备份目录和替换包内已提供 WinRE 恢复脚本">
                     <controls:SettingsCard.HeaderIcon>
                         <FontIcon Glyph="&#xE777;" />
                     </controls:SettingsCard.HeaderIcon>
-                    <Button Content="进入高级启动" Click="RebootWinRe_Click" />
+                    <Button Content="重启到恢复环境" Click="RebootWinRe_Click" />
                 </controls:SettingsCard>
             </StackPanel>
         </StackPanel>

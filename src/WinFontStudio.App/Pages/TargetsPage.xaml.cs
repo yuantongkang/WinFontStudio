@@ -14,12 +14,12 @@ public sealed class TargetRowViewModel
     public string DisplayTitle => Model.DisplayTitle;
     public string Description => Model.Description;
     public string CategoryLabel => Model.CategoryLabel;
-    public string ActionLabel => Model.IsProtected ? "受保护锁定" : Model.ActionLabel;
+    public string ActionLabel => Model.IsProtected ? "已锁定" : Model.ActionLabel;
     public bool CanToggle => !Model.IsProtected;
     public bool CanPickCustomSource => !Model.IsProtected && Model.Action != TargetActionKind.RemoveFile;
     public string CustomSourceHint => string.IsNullOrWhiteSpace(Model.CustomSourceFilePath)
         ? string.Empty
-        : $"已单独指定：{Path.GetFileName(Model.CustomSourceFilePath)}";
+        : $"指定字体：{Path.GetFileName(Model.CustomSourceFilePath)}";
 
     public bool? IsEnabled
     {
@@ -36,16 +36,16 @@ public sealed partial class TargetsPage : Page
     private readonly List<(string Label, TargetCategory? Filter)> _filters = new()
     {
         ("全部分类", null),
-        ("Win11 可变界面字体", TargetCategory.Win11Variable),
-        ("Segoe UI 核心权重", TargetCategory.SegoeUI),
-        ("微软雅黑 / YaHei UI", TargetCategory.YaHei),
-        ("宋体 / 黑体 / 等线 / 楷仿", TargetCategory.CjkSystem),
-        ("正黑体（繁中回退）", TargetCategory.TraditionalCjk),
-        ("经典 Win32 对话框", TargetCategory.LegacyDialog),
-        ("网页 / Office 常用西文", TargetCategory.WebAndOffice),
-        ("等宽 / 终端 / 记事本", TargetCategory.Monospace),
-        ("原生斜体清理", TargetCategory.ItalicCleanup),
-        ("受保护系统图标（锁定）", TargetCategory.ProtectedIcon)
+        ("Windows 11 界面字体", TargetCategory.Win11Variable),
+        ("Segoe UI", TargetCategory.SegoeUI),
+        ("微软雅黑", TargetCategory.YaHei),
+        ("宋体 / 黑体 / 等线", TargetCategory.CjkSystem),
+        ("繁体中文", TargetCategory.TraditionalCjk),
+        ("经典对话框", TargetCategory.LegacyDialog),
+        ("网页与 Office", TargetCategory.WebAndOffice),
+        ("等宽字体", TargetCategory.Monospace),
+        ("原版斜体", TargetCategory.ItalicCleanup),
+        ("受保护字体（锁定）", TargetCategory.ProtectedIcon)
     };
 
     public TargetsPage()
@@ -71,7 +71,7 @@ public sealed partial class TargetsPage : Page
         int enabledReplace = AppState.Current.Targets.Count(t => t.IsEnabled && t.Action != TargetActionKind.RemoveFile);
         int enabledRemove = AppState.Current.Targets.Count(t => t.IsEnabled && t.Action == TargetActionKind.RemoveFile);
         int protectedCnt = AppState.Current.Targets.Count(t => t.IsProtected);
-        SummaryText.Text = $"已勾选替换 {enabledReplace} 项 · 清理斜体 {enabledRemove} 项 · 锁定保护 {protectedCnt} 项";
+        SummaryText.Text = $"已选：替换 {enabledReplace} · 清理 {enabledRemove} · 锁定 {protectedCnt}";
     }
 
     private void CategoryFilterBox_SelectionChanged(object sender, SelectionChangedEventArgs e) => RefreshList();

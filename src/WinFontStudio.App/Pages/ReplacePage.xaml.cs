@@ -49,7 +49,7 @@ public sealed partial class ReplacePage : Page
         int replaceCount = targets.Count(t => t.IsEnabled && !t.IsProtected && t.Action != TargetActionKind.RemoveFile);
         int removeCount = targets.Count(t => t.IsEnabled && t.Action == TargetActionKind.RemoveFile);
         int protectedCount = targets.Count(t => t.IsProtected);
-        PlanSummaryText.Text = $"当前方案将生成并部署 {replaceCount + 1} 个字体文件（含原始主字体注册），清理 {removeCount} 个原生斜体文件，并严格保护 {protectedCount} 个系统图标/符号字体。";
+        PlanSummaryText.Text = $"将部署 {replaceCount + 1} 个字体文件，清理 {removeCount} 个原版斜体，保留 {protectedCount} 个图标和符号字体。";
     }
 
     private void RefreshLoadedFontUi()
@@ -63,10 +63,10 @@ public sealed partial class ReplacePage : Page
 
         LoadedFontCard.Visibility = Visibility.Visible;
         LoadedFontTitle.Text = $"{font.FamilyName} ({font.FileName})";
-        LoadedFontMeta.Text = $"{font.FormatSummary} · 简中 {(font.Coverage.SupportsSimplifiedChinese ? "完整" : "缺失")} · 繁中 {(font.Coverage.SupportsTraditionalChinese ? "完整" : "部分")}";
+        LoadedFontMeta.Text = $"{font.FormatSummary} · 简体中文：{(font.Coverage.SupportsSimplifiedChinese ? "完整" : "缺失")} · 繁体中文：{(font.Coverage.SupportsTraditionalChinese ? "完整" : "部分")}";
         LoadedWeightsBadge.Text = AppState.Current.AdditionalWeights.Count > 0
-            ? $"已识别 {AppState.Current.AdditionalWeights.Count + 1} 个同族静态字重"
-            : (font.IsVariableFont ? "可变字体引擎就绪" : "单字重源字体");
+            ? $"{AppState.Current.AdditionalWeights.Count + 1} 个字重"
+            : (font.IsVariableFont ? "可变字体" : "单字重");
 
         try
         {
@@ -87,12 +87,12 @@ public sealed partial class ReplacePage : Page
         await RunBusyAsync(async (progress, ct) =>
         {
             string cacheRoot = Path.Combine(AppState.Current.Options.OutputDataRoot, "Downloads");
-            AppendLog($"开始下载内置字体：{preset.DisplayName} ({preset.DownloadUrl})");
+            AppendLog($"开始下载：{preset.DisplayName}");
             var bundle = await _downloader.DownloadPresetAsync(preset, cacheRoot, progress, ct);
             AppState.Current.SetLoadedFontBundle(bundle.PrimaryFont, bundle.AdditionalWeights);
             RefreshLoadedFontUi();
-            ShowBanner(InfoBarSeverity.Success, "字体下载并解析成功",
-                $"已加载 {bundle.PrimaryFont.FamilyName}（附带 {bundle.AdditionalWeights.Count} 个同族字重），可直接点击下方“一键备份并彻底部署”。");
+            ShowBanner(InfoBarSeverity.Success, "字体已下载",
+                $"已加载 {bundle.PrimaryFont.FamilyName}（{bundle.AdditionalWeights.Count + 1} 个字重）。下一步点击“备份并替换”。");
         });
     }
 
@@ -102,18 +102,18 @@ public sealed partial class ReplacePage : Page
         string url = CustomUrlBox.Text.Trim();
         if (!Uri.TryCreate(url, UriKind.Absolute, out _))
         {
-            ShowBanner(InfoBarSeverity.Warning, "请输入有效的 URL", "支持直接粘贴 .zip / .ttf / .otf 下载直链。");
+            ShowBanner(InfoBarSeverity.Warning, "下载链接无效", "请粘贴 .zip / .ttf / .otf 文件的直链地址。");
             return;
         }
 
         await RunBusyAsync(async (progress, ct) =>
         {
             string cacheDir = Path.Combine(AppState.Current.Options.OutputDataRoot, "Downloads", $"custom-{DateTime.Now:HHmmss}");
-            AppendLog($"开始下载自定义链接：{url}");
+            AppendLog($"开始下载：{url}");
             var bundle = await _downloader.DownloadAndLoadBundleAsync(url, cacheDir, null, null, progress, ct);
             AppState.Current.SetLoadedFontBundle(bundle.PrimaryFont, bundle.AdditionalWeights);
             RefreshLoadedFontUi();
-            ShowBanner(InfoBarSeverity.Success, "自定义字体已加载", $"{bundle.PrimaryFont.FamilyName} · {bundle.PrimaryFont.FormatSummary}");
+            ShowBanner(InfoBarSeverity.Success, "字体已加载", $"{bundle.PrimaryFont.FamilyName} · {bundle.PrimaryFont.FormatSummary}");
         });
     }
 
@@ -136,7 +136,7 @@ public sealed partial class ReplacePage : Page
     private void DropZone_DragOver(object sender, DragEventArgs e)
     {
         e.AcceptedOperation = DataPackageOperation.Copy;
-        e.DragUIOverride.Caption = "松开以加载字体或 ZIP 字体包";
+        e.DragUIOverride.Caption = "松开以加载字体";
     }
 
     private async void DropZone_Drop(object sender, DragEventArgs e)
@@ -153,13 +153,13 @@ public sealed partial class ReplacePage : Page
     {
         await RunBusyAsync(async (progress, ct) =>
         {
-            progress.Report(new OperationProgress(30, "解析本地字体", $"正在解析 {path}..."));
+            progress.Report(new OperationProgress(30, "读取本地字体", $"正在读取 {Path.GetFileName(path)}..."));
             string extractDir = Path.Combine(AppState.Current.Options.OutputDataRoot, "Extracted", $"local-{DateTime.Now:HHmmss}");
             var bundle = await Task.Run(() => FontDownloadService.LoadFromPathOrZip(path, extractDir), ct);
             AppState.Current.SetLoadedFontBundle(bundle.PrimaryFont, bundle.AdditionalWeights);
             RefreshLoadedFontUi();
             progress.Report(new OperationProgress(100, "加载完成", $"已加载 {bundle.PrimaryFont.FamilyName}"));
-            ShowBanner(InfoBarSeverity.Success, "本地字体加载成功", $"{bundle.PrimaryFont.FamilyName} · {bundle.PrimaryFont.FormatSummary}");
+            ShowBanner(InfoBarSeverity.Success, "字体已加载", $"{bundle.PrimaryFont.FamilyName} · {bundle.PrimaryFont.FormatSummary}");
         });
     }
 
@@ -196,19 +196,19 @@ public sealed partial class ReplacePage : Page
         var primary = AppState.Current.PrimarySourceFont;
         if (primary == null)
         {
-            ShowBanner(InfoBarSeverity.Warning, "请先选择或下载一个源字体", "你可以直接点击上方 OPPO Sans / 鸿蒙 / 小米 一键下载，或拖入本地 .ttf/.zip 文件。");
+            ShowBanner(InfoBarSeverity.Warning, "请先选择字体", "可以下载上方内置字体，或导入本地字体文件。");
             return;
         }
 
         var confirm = new ContentDialog
         {
             XamlRoot = XamlRoot,
-            Title = "确认执行彻底系统字体替换？",
-            Content = $"即将使用「{primary.FamilyName}」替换 Windows 系统字体。\n\n" +
-                      $"• 首次执行会自动创建受锁定保护的「系统出厂原版基线备份」\n" +
-                      $"• 每次部署前均会导出完整原字体与 5 组注册表备份及 EmergencyRestore.ps1\n" +
-                      $"• 文件采用重启前原子替换（不强制杀掉你的工作软件），完成后重启即可全面生效。",
-            PrimaryButtonText = "开始备份并部署",
+            Title = "开始替换系统字体？",
+            Content = $"将使用「{primary.FamilyName}」替换系统字体。\n\n" +
+                      "• 替换前会备份原版字体和注册表\n" +
+                      "• 下次重启时自动完成文件替换，不会强制关闭正在使用的软件\n" +
+                      "• 重启后生效，之后可在“备份与还原”中恢复原版字体",
+            PrimaryButtonText = "开始替换",
             CloseButtonText = "取消",
             DefaultButton = ContentDialogButton.Primary
         };
@@ -227,8 +227,8 @@ public sealed partial class ReplacePage : Page
 
             AppendLog(outcome.Summary);
             BtnRebootNow.Visibility = Visibility.Visible;
-            ShowBanner(InfoBarSeverity.Success, "系统字体替换已部署就绪！",
-                $"{outcome.Summary} 点击“立即重启使字体生效”后，全系统与内置应用将全面切换为 {primary.FamilyName}。");
+            ShowBanner(InfoBarSeverity.Success, "替换准备完成",
+                $"{outcome.Summary} 重启电脑后生效。");
         });
     }
 
@@ -238,7 +238,7 @@ public sealed partial class ReplacePage : Page
         var primary = AppState.Current.PrimarySourceFont;
         if (primary == null)
         {
-            ShowBanner(InfoBarSeverity.Warning, "请先加载源字体", "需要先加载或下载字体才能生成独立替换字体包。");
+            ShowBanner(InfoBarSeverity.Warning, "请先选择字体", "需要先加载字体才能导出替换包。");
             return;
         }
 
@@ -257,8 +257,8 @@ public sealed partial class ReplacePage : Page
                 progress,
                 ct), ct);
 
-            ShowBanner(InfoBarSeverity.Success, "独立替换字体包已导出",
-                $"已生成 {pkg.GeneratedFiles.Count} 个重命名/多 Face TTC 字体到：{outDir}");
+            ShowBanner(InfoBarSeverity.Success, "替换包已导出",
+                $"共生成 {pkg.GeneratedFiles.Count} 个字体文件，保存在：{outDir}");
         });
     }
 
@@ -268,7 +268,7 @@ public sealed partial class ReplacePage : Page
     {
         _cts?.Cancel();
         BtnCancelTask.IsEnabled = false;
-        TaskStageText.Text = "正在取消当前任务...";
+        TaskStageText.Text = "正在取消…";
     }
 
     private async void RebootNow_Click(object sender, RoutedEventArgs e)
@@ -277,9 +277,9 @@ public sealed partial class ReplacePage : Page
         {
             XamlRoot = XamlRoot,
             Title = "立即重启电脑？",
-            Content = "系统将在 5 秒后重启以执行启动前原子字体替换。请先保存所有未保存的文档。",
+            Content = "电脑将在 5 秒后重启并完成字体替换，请先保存当前工作。",
             PrimaryButtonText = "立即重启",
-            CloseButtonText = "稍后手动重启"
+            CloseButtonText = "稍后重启"
         };
 
         if (await dialog.ShowAsync() == ContentDialogResult.Primary)
@@ -326,8 +326,8 @@ public sealed partial class ReplacePage : Page
         }
         catch (OperationCanceledException)
         {
-            AppendLog("[已取消] 用户中止了当前操作。");
-            ShowBanner(InfoBarSeverity.Warning, "操作已取消", "任务已安全中止。");
+            AppendLog("[已取消] 用户取消了操作。");
+            ShowBanner(InfoBarSeverity.Warning, "已取消", "操作已停止。");
         }
         catch (Exception ex)
         {

@@ -39,12 +39,12 @@ public sealed class WindowMetricsService
             Dpi = dpi,
             Items = new List<WindowMetricFontItem>
             {
-                FromLogFont("CaptionFont", "标题栏字体", "经典窗口标题栏文字", ncm.lfCaptionFont, dpi),
+                FromLogFont("CaptionFont", "标题栏字体", "窗口标题栏文字", ncm.lfCaptionFont, dpi),
                 FromLogFont("IconFont", "桌面图标字体", "桌面与资源管理器图标文字", iconLf, dpi),
-                FromLogFont("MenuFont", "菜单字体", "右键菜单与传统菜单栏文字", ncm.lfMenuFont, dpi),
-                FromLogFont("MessageFont", "消息框 / 对话框字体", "弹窗、提示框与常规控件文字", ncm.lfMessageFont, dpi),
-                FromLogFont("SmCaptionFont", "小标题 / 调色板字体", "工具浮窗小标题文字", ncm.lfSmCaptionFont, dpi),
-                FromLogFont("StatusFont", "状态栏 / 提示条字体", "底部状态栏与 Tooltip 文字", ncm.lfStatusFont, dpi)
+                FromLogFont("MenuFont", "菜单字体", "右键菜单与菜单栏文字", ncm.lfMenuFont, dpi),
+                FromLogFont("MessageFont", "对话框字体", "对话框与弹窗文字", ncm.lfMessageFont, dpi),
+                FromLogFont("SmCaptionFont", "小标题字体", "工具窗口小标题文字", ncm.lfSmCaptionFont, dpi),
+                FromLogFont("StatusFont", "状态栏字体", "状态栏与提示文字", ncm.lfStatusFont, dpi)
             }
         };
     }
@@ -113,12 +113,12 @@ public sealed class WindowMetricsService
         Dpi = dpi,
         Items = new List<WindowMetricFontItem>
         {
-            new() { Key = "CaptionFont", Label = "标题栏字体", Description = "经典窗口标题栏文字", FontFamily = zhDefaultFamily, FontSizePt = 9, FontWeight = 400 },
+            new() { Key = "CaptionFont", Label = "标题栏字体", Description = "窗口标题栏文字", FontFamily = zhDefaultFamily, FontSizePt = 9, FontWeight = 400 },
             new() { Key = "IconFont", Label = "桌面图标字体", Description = "桌面与资源管理器图标文字", FontFamily = zhDefaultFamily, FontSizePt = 9, FontWeight = 400 },
-            new() { Key = "MenuFont", Label = "菜单字体", Description = "右键菜单与传统菜单栏文字", FontFamily = zhDefaultFamily, FontSizePt = 9, FontWeight = 400 },
-            new() { Key = "MessageFont", Label = "消息框 / 对话框字体", Description = "弹窗、提示框与常规控件文字", FontFamily = zhDefaultFamily, FontSizePt = 9, FontWeight = 400 },
-            new() { Key = "SmCaptionFont", Label = "小标题 / 调色板字体", Description = "工具浮窗小标题文字", FontFamily = zhDefaultFamily, FontSizePt = 9, FontWeight = 400 },
-            new() { Key = "StatusFont", Label = "状态栏 / 提示条字体", Description = "底部状态栏与 Tooltip 文字", FontFamily = zhDefaultFamily, FontSizePt = 9, FontWeight = 400 }
+            new() { Key = "MenuFont", Label = "菜单字体", Description = "右键菜单与菜单栏文字", FontFamily = zhDefaultFamily, FontSizePt = 9, FontWeight = 400 },
+            new() { Key = "MessageFont", Label = "对话框字体", Description = "对话框与弹窗文字", FontFamily = zhDefaultFamily, FontSizePt = 9, FontWeight = 400 },
+            new() { Key = "SmCaptionFont", Label = "小标题字体", Description = "工具窗口小标题文字", FontFamily = zhDefaultFamily, FontSizePt = 9, FontWeight = 400 },
+            new() { Key = "StatusFont", Label = "状态栏字体", Description = "状态栏与提示文字", FontFamily = zhDefaultFamily, FontSizePt = 9, FontWeight = 400 }
         }
     };
 

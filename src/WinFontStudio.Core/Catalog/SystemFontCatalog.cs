@@ -11,58 +11,58 @@ public static class SystemFontCatalog
             DisplayName: "OPPO Sans 4.0（可变字体）",
             Vendor: "OPPO",
             SizeHint: "15.6 MB · ZIP",
-            Description: "官方免费可商用，29,197 字符完整简繁中文 + 拉丁，wght 100-700 连续字重，清晰现代。",
+            Description: "29,197 字符，支持简繁中文，提供 100–700 连续字重。",
             DownloadUrl: "https://coloroswebsitefs.coloros.com/coloroswebsite-coloros-com/website/20241126122233/OPPO_Sans_4.0.zip",
             RefererUrl: "https://www.coloros.com/",
-            RecommendedHint: "推荐默认 · 体积小、可变字重",
+            RecommendedHint: "推荐 · 体积小，支持可变字重",
             PreferredPathHint: "OPPO Sans 4.0"),
         new(
             Id: "harmonyos-sans",
             DisplayName: "HarmonyOS Sans（鸿蒙黑体）",
             Vendor: "华为 Huawei",
             SizeHint: "49.7 MB · ZIP",
-            Description: "华为鸿蒙官方免费可商用字体，自带多字重静态 TTF（Thin/Light/Regular/Medium/Bold/Black），自动匹配各系统字重。",
+            Description: "包含 Thin 到 Black 多个静态字重，会自动匹配系统字重。",
             DownloadUrl: "https://developer.huawei.com/images/download/general/HarmonyOS-Sans.zip",
             RefererUrl: "https://developer.huawei.com/",
-            RecommendedHint: "多字重静态全家桶 · 自动映射字重",
+            RecommendedHint: "多字重 · 自动匹配",
             PreferredPathHint: "HarmonyOS_Sans_SC"),
         new(
             Id: "misans",
-            DisplayName: "MiSans（小米澎湃 OS 字体）",
+            DisplayName: "MiSans（小米字体）",
             Vendor: "小米 Xiaomi",
             SizeHint: "217 MB · ZIP",
-            Description: "小米官方免费可商用，29,608 字符，内含 10 个静态字重 + 可变字体，几何利落、屏幕观感极佳。",
+            Description: "29,608 字符，包含 10 个静态字重和可变字体。",
             DownloadUrl: "https://hyperos.mi.com/font-download/MiSans.zip",
             RefererUrl: "https://hyperos.mi.com/",
-            RecommendedHint: "10 静态字重 + 可变字体 · 官方全量包",
+            RecommendedHint: "字重齐全",
             PreferredPathHint: "MiSans"),
         new(
             Id: "noto-sans-cjk-sc-vf",
-            DisplayName: "思源黑体 / Noto Sans CJK SC（VF）",
+            DisplayName: "思源黑体 / Noto Sans CJK SC",
             Vendor: "Google / Adobe",
             SizeHint: "34.5 MB · TTF",
-            Description: "开源 SIL OFL 协议，超大字库全覆盖简繁中日韩，可变字重单文件，直下即用。",
+            Description: "开源 OFL 字体，覆盖简繁中文与日韩文字，单文件可变字重。",
             DownloadUrl: "https://github.com/notofonts/noto-cjk/raw/main/Sans/Variable/TTF/NotoSansCJKsc-VF.ttf",
             RefererUrl: "https://github.com/",
-            RecommendedHint: "单文件直连 · 字库极全"),
+            RecommendedHint: "单文件 · 字符覆盖广"),
         new(
             Id: "lxgw-wenkai-screen",
             DisplayName: "霞鹜文楷 · 屏幕阅读版",
             Vendor: "LXGW 开源",
             SizeHint: "24.9 MB · TTF",
-            Description: "专为 Windows 屏幕显示微调加粗的开源文楷字体，温润护眼、阅读长文极舒适。",
+            Description: "针对屏幕阅读调整过字重，适合长时间阅读。",
             DownloadUrl: "https://github.com/lxgw/LxgwWenKai-Screen/releases/latest/download/LXGWWenKaiScreen.ttf",
             RefererUrl: "https://github.com/",
-            RecommendedHint: "人文楷书风 · 屏幕阅读优化"),
+            RecommendedHint: "楷体 · 适合阅读"),
         new(
             Id: "lxgw-wenkai-regular",
             DisplayName: "霞鹜文楷 · 标准版",
             Vendor: "LXGW 开源",
             SizeHint: "24.7 MB · TTF",
-            Description: "经典开源免费可商用文楷字体标准字重，适合高分屏（2K/4K）系统美化。",
+            Description: "标准字重的霞鹜文楷，适合高分屏使用。",
             DownloadUrl: "https://github.com/lxgw/LxgwWenKai/releases/latest/download/LXGWWenKai-Regular.ttf",
             RefererUrl: "https://github.com/",
-            RecommendedHint: "高分屏推荐 · 开源免费")
+            RecommendedHint: "楷体 · 高分屏")
     };
 
     public static List<FontTargetEntry> CreateDefaultCatalog()
@@ -73,8 +73,8 @@ public static class SystemFontCatalog
             new()
             {
                 FileName = "SegUIVar.ttf",
-                DisplayTitle = "Segoe UI Variable（Win11 主可变字体）",
-                Description = "Win11 设置、任务栏、开始菜单、文件资源管理器核心可变字体",
+                DisplayTitle = "Segoe UI Variable（主字体）",
+                Description = "Windows 11 设置、任务栏、开始菜单等界面字体",
                 Category = TargetCategory.Win11Variable,
                 Action = TargetActionKind.ReplaceVariable,
                 DefaultCoreEnabled = true,
@@ -85,8 +85,8 @@ public static class SystemFontCatalog
             new()
             {
                 FileName = "SegUIVarText.ttf",
-                DisplayTitle = "Segoe UI Variable Text（正文可变族）",
-                Description = "DirectWrite / WinUI 3 正文字体独立可变家族",
+                DisplayTitle = "Segoe UI Variable Text（正文）",
+                Description = "界面正文字体",
                 Category = TargetCategory.Win11Variable,
                 Action = TargetActionKind.AddVariable,
                 DefaultCoreEnabled = true,
@@ -97,8 +97,8 @@ public static class SystemFontCatalog
             new()
             {
                 FileName = "SegUIVarDisplay.ttf",
-                DisplayTitle = "Segoe UI Variable Display（标题展示可变族）",
-                Description = "DirectWrite / WinUI 3 大标题展示字体独立可变家族",
+                DisplayTitle = "Segoe UI Variable Display（标题）",
+                Description = "大标题字体",
                 Category = TargetCategory.Win11Variable,
                 Action = TargetActionKind.AddVariable,
                 DefaultCoreEnabled = true,
@@ -109,8 +109,8 @@ public static class SystemFontCatalog
             new()
             {
                 FileName = "SegUIVarSmall.ttf",
-                DisplayTitle = "Segoe UI Variable Small（小字号可变族）",
-                Description = "DirectWrite / WinUI 3 小字号标签字体独立可变家族",
+                DisplayTitle = "Segoe UI Variable Small（小字）",
+                Description = "小字号界面字体",
                 Category = TargetCategory.Win11Variable,
                 Action = TargetActionKind.AddVariable,
                 DefaultCoreEnabled = true,
@@ -120,7 +120,7 @@ public static class SystemFontCatalog
             },
 
             // ==================== Segoe UI Static Weights ====================
-            Single("segoeui.ttf", "Segoe UI Regular (400)", "Windows 全局标准西文/UI 字体", TargetCategory.SegoeUI, true, true,
+            Single("segoeui.ttf", "Segoe UI Regular (400)", "Windows 默认西文界面字体", TargetCategory.SegoeUI, true, true,
                 new FaceSpec(400, "Segoe UI", "Regular", "Segoe UI", "SegoeUI", FsSelectionOverride: 0x0040)),
             Single("segoeuib.ttf", "Segoe UI Bold (700)", "Segoe UI 粗体", TargetCategory.SegoeUI, true, true,
                 new FaceSpec(700, "Segoe UI", "Bold", "Segoe UI Bold", "SegoeUI-Bold", FsSelectionOverride: 0x0020, MacStyleOverride: 0x0001)),
@@ -128,43 +128,43 @@ public static class SystemFontCatalog
                 new FaceSpec(300, "Segoe UI Light", "Regular", "Segoe UI Light", "SegoeUI-Light", "Segoe UI", "Light", FsSelectionOverride: 0x0000)),
             Single("segoeuisl.ttf", "Segoe UI Semilight (350)", "Segoe UI 半细体", TargetCategory.SegoeUI, true, true,
                 new FaceSpec(350, "Segoe UI Semilight", "Regular", "Segoe UI Semilight", "SegoeUI-Semilight", "Segoe UI", "Semilight", FsSelectionOverride: 0x0000)),
-            Single("seguisb.ttf", "Segoe UI Semibold (600)", "Segoe UI 半粗体（大量现代应用标题使用）", TargetCategory.SegoeUI, true, true,
+            Single("seguisb.ttf", "Segoe UI Semibold (600)", "Segoe UI 半粗体", TargetCategory.SegoeUI, true, true,
                 new FaceSpec(600, "Segoe UI Semibold", "Regular", "Segoe UI Semibold", "SegoeUI-Semibold", "Segoe UI", "Semibold", FsSelectionOverride: 0x0000)),
-            Single("seguibl.ttf", "Segoe UI Black (900)", "Segoe UI 特粗体（映射到源字体最大字重）", TargetCategory.SegoeUI, true, true,
+            Single("seguibl.ttf", "Segoe UI Black (900)", "Segoe UI 特粗体", TargetCategory.SegoeUI, true, true,
                 new FaceSpec(900, "Segoe UI Black", "Regular", "Segoe UI Black", "SegoeUIBlack", "Segoe UI", "Black", FsSelectionOverride: 0x0040, InstanceWeightOverride: 700)),
 
             // ==================== Microsoft YaHei & UI (Dual-Face TTC) ====================
-            Ttc("msyh.ttc", "微软雅黑 / Microsoft YaHei UI Regular", "中文 Windows 界面最核心字体（双 Face TTC + 中英文名）", TargetCategory.YaHei, true, true,
+            Ttc("msyh.ttc", "微软雅黑 / Microsoft YaHei UI Regular", "中文界面主字体", TargetCategory.YaHei, true, true,
                 new FaceSpec(400, "Microsoft YaHei", "Regular", "Microsoft YaHei", "MicrosoftYaHei", FamilyZhCn: "微软雅黑", FullNameZhCn: "微软雅黑"),
                 new FaceSpec(400, "Microsoft YaHei UI", "Regular", "Microsoft YaHei UI", "MicrosoftYaHeiUI", FamilyZhCn: "Microsoft YaHei UI", FullNameZhCn: "Microsoft YaHei UI")),
-            Ttc("msyhbd.ttc", "微软雅黑 / Microsoft YaHei UI Bold", "中文 Windows 粗体界面字体（双 Face TTC）", TargetCategory.YaHei, true, true,
+            Ttc("msyhbd.ttc", "微软雅黑 / Microsoft YaHei UI Bold", "微软雅黑粗体", TargetCategory.YaHei, true, true,
                 new FaceSpec(700, "Microsoft YaHei", "Bold", "Microsoft YaHei Bold", "MicrosoftYaHei-Bold", FamilyZhCn: "微软雅黑", FullNameZhCn: "微软雅黑 Bold"),
                 new FaceSpec(700, "Microsoft YaHei UI", "Bold", "Microsoft YaHei UI Bold", "MicrosoftYaHeiUI-Bold", FamilyZhCn: "Microsoft YaHei UI", FullNameZhCn: "Microsoft YaHei UI Bold")),
-            Ttc("msyhl.ttc", "微软雅黑 / Microsoft YaHei UI Light", "中文 Windows 细体界面字体（双 Face TTC）", TargetCategory.YaHei, true, true,
+            Ttc("msyhl.ttc", "微软雅黑 / Microsoft YaHei UI Light", "微软雅黑细体", TargetCategory.YaHei, true, true,
                 new FaceSpec(300, "Microsoft YaHei Light", "Regular", "Microsoft YaHei Light", "MicrosoftYaHeiLight", "Microsoft YaHei", "Light", FamilyZhCn: "微软雅黑 Light", FullNameZhCn: "微软雅黑 Light", FsSelectionOverride: 0x0000),
                 new FaceSpec(300, "Microsoft YaHei UI Light", "Regular", "Microsoft YaHei UI Light", "MicrosoftYaHeiUILight", "Microsoft YaHei UI", "Light", FamilyZhCn: "Microsoft YaHei UI Light", FullNameZhCn: "Microsoft YaHei UI Light", FsSelectionOverride: 0x0000)),
 
             // ==================== SimSun / SimHei / DengXian / KaiTi / FangSong ====================
-            Ttc("simsun.ttc", "宋体 / 新宋体（SimSun & NSimSun）", "经典 Win32 程序、老软件、控制台中文回退", TargetCategory.CjkSystem, true, true,
+            Ttc("simsun.ttc", "宋体 / 新宋体（SimSun & NSimSun）", "老程序与控制台常用中文字体", TargetCategory.CjkSystem, true, true,
                 new FaceSpec(400, "SimSun", "Regular", "SimSun", "SimSun", FamilyZhCn: "宋体", FullNameZhCn: "宋体"),
                 new FaceSpec(400, "NSimSun", "Regular", "NSimSun", "NSimSun", FamilyZhCn: "新宋体", FullNameZhCn: "新宋体")),
-            Single("simhei.ttf", "黑体（SimHei）", "常用无衬线中文与系统应用回退", TargetCategory.CjkSystem, true, true,
+            Single("simhei.ttf", "黑体（SimHei）", "中文黑体", TargetCategory.CjkSystem, true, true,
                 new FaceSpec(400, "SimHei", "Regular", "SimHei", "SimHei", FamilyZhCn: "黑体", FullNameZhCn: "黑体")),
-            Single("Deng.ttf", "等线 Regular（DengXian）", "Office / 现代文档默认中文字体", TargetCategory.CjkSystem, true, true,
+            Single("Deng.ttf", "等线 Regular（DengXian）", "Office 文档默认中文字体", TargetCategory.CjkSystem, true, true,
                 new FaceSpec(400, "DengXian", "Regular", "DengXian Regular", "DengXian", FamilyZhCn: "等线", FullNameZhCn: "等线")),
             Single("Dengb.ttf", "等线 Bold（DengXian Bold）", "等线粗体", TargetCategory.CjkSystem, true, true,
                 new FaceSpec(700, "DengXian", "Bold", "DengXian Bold", "DengXian-Bold", FamilyZhCn: "等线", FullNameZhCn: "等线 Bold")),
             Single("Dengl.ttf", "等线 Light（DengXian Light）", "等线细体", TargetCategory.CjkSystem, true, true,
                 new FaceSpec(300, "DengXian Light", "Regular", "DengXian Light", "DengXian-Light", "DengXian", "Light", FamilyZhCn: "等线 Light", FullNameZhCn: "等线 Light", FsSelectionOverride: 0x0000)),
-            Single("simfang.ttf", "仿宋（FangSong）", "激进模式：连公文/旧程序仿宋一并替换", TargetCategory.CjkSystem, false, true,
+            Single("simfang.ttf", "仿宋（FangSong）", "仿宋（仅全量模式）", TargetCategory.CjkSystem, false, true,
                 new FaceSpec(400, "FangSong", "Regular", "FangSong", "FangSong", FamilyZhCn: "仿宋", FullNameZhCn: "仿宋")),
-            Single("simkai.ttf", "楷体（KaiTi）", "激进模式：连旧程序楷体一并替换", TargetCategory.CjkSystem, false, true,
+            Single("simkai.ttf", "楷体（KaiTi）", "楷体（仅全量模式）", TargetCategory.CjkSystem, false, true,
                 new FaceSpec(400, "KaiTi", "Regular", "KaiTi", "KaiTi", FamilyZhCn: "楷体", FullNameZhCn: "楷体")),
             new()
             {
                 FileName = "NotoSansSC-VF.ttf",
-                DisplayTitle = "Noto Sans SC（思源黑体可变）",
-                Description = "Win11 预装思源黑体可变字体（激进全量覆盖）",
+                DisplayTitle = "Noto Sans SC（思源黑体）",
+                Description = "思源黑体可变字体（仅全量模式）",
                 Category = TargetCategory.CjkSystem,
                 Action = TargetActionKind.ReplaceVariable,
                 DefaultCoreEnabled = false,
@@ -192,7 +192,7 @@ public static class SystemFontCatalog
                 new FaceSpec(400, "Microsoft Sans Serif", "Regular", "Microsoft Sans Serif", "MicrosoftSansSerif")),
 
             // ==================== Aggressive: Web & Office Common Latin Fonts ====================
-            Single("arial.ttf", "Arial Regular", "网页/应用最高频默认西文字体", TargetCategory.WebAndOffice, false, true,
+            Single("arial.ttf", "Arial Regular", "常见网页与文档西文字体", TargetCategory.WebAndOffice, false, true,
                 new FaceSpec(400, "Arial", "Regular", "Arial", "ArialMT")),
             Single("arialbd.ttf", "Arial Bold", "Arial 粗体", TargetCategory.WebAndOffice, false, true,
                 new FaceSpec(700, "Arial", "Bold", "Arial Bold", "Arial-BoldMT")),
@@ -228,7 +228,7 @@ public static class SystemFontCatalog
                 new FaceSpec(400, "Lucida Sans Unicode", "Regular", "Lucida Sans Unicode", "LucidaSansUnicode")),
 
             // ==================== Optional Monospace (Dev-Aware) ====================
-            Single("consola.ttf", "Consolas Regular", "记事本/终端默认等宽字体（替换后非严格等宽）", TargetCategory.Monospace, false, false,
+            Single("consola.ttf", "Consolas Regular", "记事本与终端等宽字体（替换后可能不等宽）", TargetCategory.Monospace, false, false,
                 new FaceSpec(400, "Consolas", "Regular", "Consolas", "Consolas")),
             Single("consolab.ttf", "Consolas Bold", "Consolas 粗体", TargetCategory.Monospace, false, false,
                 new FaceSpec(700, "Consolas", "Bold", "Consolas Bold", "Consolas-Bold")),
@@ -259,15 +259,15 @@ public static class SystemFontCatalog
             RemoveItalic("consolaz.ttf", "Consolas Bold Italic (TrueType)", false, false),
 
             // ==================== Strictly Protected System Icons & Symbols ====================
-            Protected("SegoeIcons.ttf", "Segoe Fluent Icons", "Win11 系统图标字体（严禁替换，否则全系统图标变方块）"),
-            Protected("segmdl2.ttf", "Segoe MDL2 Assets", "Win10/11 现代应用图标字体（严禁替换）"),
-            Protected("seguiemj.ttf", "Segoe UI Emoji", "彩色 Emoji 表情字体（严禁替换）"),
-            Protected("seguisym.ttf", "Segoe UI Symbol", "系统符号字体（严禁替换）"),
-            Protected("seguihis.ttf", "Segoe UI Historic", "历史文字回退字体（严禁替换）"),
-            Protected("marlett.ttf", "Marlett", "经典 Win32 窗口最小化/关闭按钮符号（严禁替换）"),
-            Protected("symbol.ttf", "Symbol", "数学与系统符号字体（严禁替换）"),
-            Protected("wingding.ttf", "Wingdings", "符号图标字体（严禁替换）"),
-            Protected("webdings.ttf", "Webdings", "符号图标字体（严禁替换）")
+            Protected("SegoeIcons.ttf", "Segoe Fluent Icons", "Windows 11 系统图标字体，已锁定"),
+            Protected("segmdl2.ttf", "Segoe MDL2 Assets", "现代应用图标字体，已锁定"),
+            Protected("seguiemj.ttf", "Segoe UI Emoji", "彩色 Emoji 字体，已锁定"),
+            Protected("seguisym.ttf", "Segoe UI Symbol", "系统符号字体，已锁定"),
+            Protected("seguihis.ttf", "Segoe UI Historic", "历史文字回退字体，已锁定"),
+            Protected("marlett.ttf", "Marlett", "窗口按钮符号字体，已锁定"),
+            Protected("symbol.ttf", "Symbol", "数学符号字体，已锁定"),
+            Protected("wingding.ttf", "Wingdings", "符号字体，已锁定"),
+            Protected("webdings.ttf", "Webdings", "符号字体，已锁定")
         };
 
         ApplyPreset(list, ReplacementPreset.AggressiveFull, includeMonospace: false, cleanNativeItalics: true);
@@ -351,7 +351,7 @@ public static class SystemFontCatalog
     {
         FileName = fileName,
         DisplayTitle = $"清理斜体 {fileName}",
-        Description = $"移出原生斜体文件与注册表值（{regValueName}），让系统用新字体自动合成斜体",
+        Description = "移除原版斜体文件，由系统自动合成斜体",
         Category = TargetCategory.ItalicCleanup,
         Action = TargetActionKind.RemoveFile,
         DefaultCoreEnabled = coreDefault,

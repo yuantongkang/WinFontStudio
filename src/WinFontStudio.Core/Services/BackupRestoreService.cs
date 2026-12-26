@@ -55,7 +55,7 @@ public sealed class BackupRestoreService
             if (existing != null) return existing;
         }
 
-        progress?.Report(new OperationProgress(10, "建立出厂基线", "首次运行：正在备份系统原始微软字体（锁定保护，永不覆盖）..."));
+        progress?.Report(new OperationProgress(10, "备份系统字体", "正在备份系统原版字体..."));
 
         var catalog = SystemFontCatalog.CreateDefaultCatalog();
         var targetFiles = catalog
@@ -68,7 +68,7 @@ public sealed class BackupRestoreService
             dataRoot: dataRoot,
             snapshotId: GoldenBaselineId,
             isGoldenBaseline: true,
-            sourceFontName: "Windows 原始出厂系统字体（基线）",
+            sourceFontName: "Windows 原版系统字体",
             sourceFontPath: AclAndCacheService.WindowsFontsDir,
             sourceFontSha256: string.Empty,
             presetName: "GoldenBaseline",

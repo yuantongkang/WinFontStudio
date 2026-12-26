@@ -75,10 +75,10 @@ public sealed class FontDownloadService
             }
         }
 
-        progress?.Report(new OperationProgress(85, "解析字体包", "正在解析字体与多字重文件..."));
+        progress?.Report(new OperationProgress(85, "读取字体", "正在读取字体文件..."));
         var bundle = LoadFromPathOrZip(downloadPath, Path.Combine(destinationFolder, "extracted"), preferredPathHint);
-        progress?.Report(new OperationProgress(100, "准备就绪",
-            $"主字体：{bundle.PrimaryFont.FamilyName}（附带 {bundle.AdditionalWeights.Count} 个同族字重）"));
+        progress?.Report(new OperationProgress(100, "加载完成",
+            $"已加载 {bundle.PrimaryFont.FamilyName}（{bundle.AdditionalWeights.Count + 1} 个字重）"));
         return bundle;
     }
 

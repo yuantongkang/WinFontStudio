@@ -65,27 +65,27 @@ public sealed class FontTargetEntry
 
     public string CategoryLabel => Category switch
     {
-        TargetCategory.Win11Variable => "Win11 可变界面字体",
-        TargetCategory.SegoeUI => "Segoe UI 核心权重",
-        TargetCategory.YaHei => "微软雅黑 / YaHei UI",
-        TargetCategory.CjkSystem => "宋体 / 黑体 / 等线 / 楷仿",
-        TargetCategory.TraditionalCjk => "正黑体（繁中回退）",
-        TargetCategory.LegacyDialog => "经典 Win32 对话框",
-        TargetCategory.WebAndOffice => "网页 / Office 常用西文",
-        TargetCategory.Monospace => "等宽 / 终端 / 记事本",
-        TargetCategory.ItalicCleanup => "原生斜体清理（自动合成斜体）",
-        TargetCategory.ProtectedIcon => "受保护系统图标与符号（禁替换）",
+        TargetCategory.Win11Variable => "Windows 11 界面字体",
+        TargetCategory.SegoeUI => "Segoe UI",
+        TargetCategory.YaHei => "微软雅黑",
+        TargetCategory.CjkSystem => "宋体 / 黑体 / 等线",
+        TargetCategory.TraditionalCjk => "繁体中文",
+        TargetCategory.LegacyDialog => "经典对话框",
+        TargetCategory.WebAndOffice => "网页 / Office",
+        TargetCategory.Monospace => "等宽 / 终端",
+        TargetCategory.ItalicCleanup => "原版斜体",
+        TargetCategory.ProtectedIcon => "受保护字体",
         _ => Category.ToString()
     };
 
     public string ActionLabel => Action switch
     {
-        TargetActionKind.ReplaceSingle => "重写并替换 TTF",
-        TargetActionKind.ReplaceTtc => "双 Face TTC 替换",
-        TargetActionKind.ReplaceVariable => "可变字体替换",
-        TargetActionKind.AddVariable => "新增可变字体族",
-        TargetActionKind.AddOriginalSource => "注册原始字体",
-        TargetActionKind.RemoveFile => "移除并备份原文件",
+        TargetActionKind.ReplaceSingle => "替换为 TTF",
+        TargetActionKind.ReplaceTtc => "替换 TTC",
+        TargetActionKind.ReplaceVariable => "替换可变字体",
+        TargetActionKind.AddVariable => "添加可变字体",
+        TargetActionKind.AddOriginalSource => "添加原字体",
+        TargetActionKind.RemoveFile => "移除原文件",
         _ => Action.ToString()
     };
 }

@@ -7,8 +7,8 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel Spacing="16" MaxWidth="980" Padding="0,0,12,24">
             <StackPanel Spacing="4">
-                <TextBlock Text="界面字体微调（noMeiryoUI / DesktopOK 风格）" Style="{StaticResource TitleTextBlockStyle}" />
-                <TextBlock Text="支持统一设定或分项调整标题栏、桌面图标、菜单、对话框、小标题与状态栏的字体、字号和字重。修改即时生效，无需覆盖系统文件，可随时一键恢复 Windows 默认。"
+                <TextBlock Text="界面字体微调" Style="{StaticResource TitleTextBlockStyle}" />
+                <TextBlock Text="调整标题栏、桌面图标、菜单、对话框、小标题和状态栏的字体、字号与字重，立即生效。"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
             </StackPanel>
 
@@ -17,7 +17,7 @@
             <!-- Unified "Set All" Bar (Classic noMeiryoUI signature UX) -->
             <Border Style="{StaticResource SectionCardStyle}">
                 <StackPanel Spacing="12">
-                    <TextBlock Text="统一设定全部 6 项界面字体" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock Text="统一设置 6 项字体" Style="{StaticResource SubtitleTextBlockStyle}" />
                     <Grid ColumnSpacing="12">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -26,7 +26,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
-                        <ComboBox x:Name="UniformFontBox" Grid.Column="0" IsEditable="True" Header="字体家族名" HorizontalAlignment="Stretch" />
+                        <ComboBox x:Name="UniformFontBox" Grid.Column="0" IsEditable="True" Header="字体" HorizontalAlignment="Stretch" />
                         <NumberBox x:Name="UniformSizeBox" Grid.Column="1" Header="字号 (pt)" Value="9" Minimum="6" Maximum="24" SpinButtonPlacementMode="Inline" />
                         <ComboBox x:Name="UniformWeightBox" Grid.Column="2" Header="字重" HorizontalAlignment="Stretch" SelectedIndex="1">
                             <ComboBoxItem Content="细体 (300)" Tag="300" />
@@ -35,7 +35,7 @@
                             <ComboBoxItem Content="半粗 (600)" Tag="600" />
                             <ComboBoxItem Content="粗体 (700)" Tag="700" />
                         </ComboBox>
-                        <Button Grid.Column="3" Content="一键同步到全部 6 项" Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Bottom" Click="ApplyUniform_Click" />
+                        <Button Grid.Column="3" Content="应用到全部" Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Bottom" Click="ApplyUniform_Click" />
                     </Grid>
                 </StackPanel>
             </Border>
@@ -44,7 +44,7 @@
             <Border Style="{StaticResource SectionCardStyle}">
                 <StackPanel Spacing="12">
                     <Grid>
-                        <TextBlock Text="分项微调（Windows Metrics）" Style="{StaticResource SubtitleTextBlockStyle}" />
+                        <TextBlock Text="分项调整" Style="{StaticResource SubtitleTextBlockStyle}" />
                         <TextBlock x:Name="DpiHintText" HorizontalAlignment="Right" VerticalAlignment="Center"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" />
                     </Grid>
@@ -52,9 +52,9 @@
                     <StackPanel x:Name="MetricsRowsHost" Spacing="10" />
 
                     <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,8,0,0">
-                        <Button Content="应用分项修改（即时生效）" Style="{StaticResource AccentButtonStyle}" Click="ApplyIndividual_Click" />
-                        <Button Content="一键恢复 Windows 11 默认（微软雅黑 UI 9pt）" Click="RestoreDefaultMetrics_Click" />
-                        <Button Content="重新读取系统当前设置" Click="ReloadMetrics_Click" />
+                        <Button Content="应用修改" Style="{StaticResource AccentButtonStyle}" Click="ApplyIndividual_Click" />
+                        <Button Content="恢复 Windows 11 默认" Click="RestoreDefaultMetrics_Click" />
+                        <Button Content="重新读取当前设置" Click="ReloadMetrics_Click" />
                     </StackPanel>
                 </StackPanel>
             </Border>

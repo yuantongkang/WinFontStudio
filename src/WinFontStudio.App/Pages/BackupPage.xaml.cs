@@ -14,12 +14,32 @@ public sealed class BackupRowViewModel
 
     public string Id => Manifest.Id;
     public string Title => Manifest.IsGoldenBaseline
-        ? "系统原始出厂基线（Golden Baseline）"
+        ? "系统原版字体备份"
         : $"{Manifest.CreatedAtUtc.LocalDateTime:yyyy-MM-dd HH:mm:ss} · {Manifest.SourceFontName}";
-    public string BadgeText => Manifest.IsGoldenBaseline ? "锁定保护 · 原始微软字体" : $"预设：{Manifest.PresetName} · {Manifest.Status}";
-    public string Subtitle => $"备份原字体 {Manifest.Originals.Count} 个 · 注册表导出 {Manifest.RegistryBackupFiles.Count} 组 · 含 EmergencyRestore.ps1 应急恢复脚本";
+    public string BadgeText => Manifest.IsGoldenBaseline
+        ? "原始微软字体 · 已锁定"
+        : $"{FormatPreset(Manifest.PresetName)} · {FormatStatus(Manifest.Status)}";
+    public string Subtitle => $"原字体 {Manifest.Originals.Count} 个 · 注册表 {Manifest.RegistryBackupFiles.Count} 组 · 含恢复脚本";
     public string PathText => Manifest.BackupDirectory;
     public bool CanDelete => !Manifest.IsGoldenBaseline;
+
+    private static string FormatPreset(string? preset) => preset switch
+    {
+        "AggressiveFull" => "全量替换",
+        "CoreSystemUi" => "系统界面",
+        "Custom" => "自定义",
+        _ => string.IsNullOrWhiteSpace(preset) ? "自定义" : preset
+    };
+
+    private static string FormatStatus(string? status) => status switch
+    {
+        "baseline" => "原始备份",
+        "prepared" => "已备份",
+        "prepared-pending-reboot" => "待重启生效",
+        "active" => "当前生效",
+        "restore-scheduled" => "待重启还原",
+        _ => status ?? string.Empty
+    };
 }
 
 public sealed partial class BackupPage : Page
@@ -43,13 +63,13 @@ public sealed partial class BackupPage : Page
         var baseline = _backups.FirstOrDefault(b => b.IsGoldenBaseline);
         if (baseline != null)
         {
-            BaselineStatusText.Text = $"已就绪：创建于 {baseline.CreatedAtUtc.LocalDateTime:yyyy-MM-dd HH:mm}，包含 {baseline.Originals.Count} 个原始系统字体文件与 {baseline.RegistryBackupFiles.Count} 组注册表备份。无论你更换多少次字体，均可随时无损回到最初状态。";
+            BaselineStatusText.Text = $"上次备份：{baseline.CreatedAtUtc.LocalDateTime:yyyy-MM-dd HH:mm}，共保存 {baseline.Originals.Count} 个字体文件和 {baseline.RegistryBackupFiles.Count} 组注册表。换字体后随时可以恢复到这里。";
             BtnCreateBaseline.Visibility = Visibility.Collapsed;
             BtnRestoreBaseline.IsEnabled = true;
         }
         else
         {
-            BaselineStatusText.Text = "尚未建立系统出厂基线（首次执行替换前也会自动建立）。建议趁当前系统原版字体完好时先点右侧按钮立即锁定一份基线。";
+            BaselineStatusText.Text = "还没有备份系统原版字体。首次替换前会自动创建，也可以现在手动建立。";
             BtnCreateBaseline.Visibility = Visibility.Visible;
             BtnRestoreBaseline.IsEnabled = false;
         }
@@ -63,12 +83,12 @@ public sealed partial class BackupPage : Page
         {
             var m = await Task.Run(() => _service.EnsureGoldenBaselineAsync(AppState.Current.Options.OutputDataRoot, progress));
             RefreshBackups();
-            ShowBanner(InfoBarSeverity.Success, "系统出厂基线建立完成",
-                $"已锁定备份 {m.Originals.Count} 个原始系统字体和 {m.RegistryBackupFiles.Count} 组注册表，同时生成了 EmergencyRestore.ps1。");
+            ShowBanner(InfoBarSeverity.Success, "系统原版字体已备份",
+                $"已保存 {m.Originals.Count} 个字体和 {m.RegistryBackupFiles.Count} 组注册表，并生成应急恢复脚本。");
         }
         catch (Exception ex)
         {
-            ShowBanner(InfoBarSeverity.Error, "建立基线失败", ex.Message);
+            ShowBanner(InfoBarSeverity.Error, "备份失败", ex.Message);
         }
         finally
         {
@@ -94,9 +114,13 @@ public sealed partial class BackupPage : Page
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
-            Title = manifest.IsGoldenBaseline ? "确认一键还原到 Windows 出厂原版字体？" : $"确认还原到快照 {manifest.Id}？",
-            Content = $"此操作将：\n1) 逐文件核验备份 SHA-256 完整性\n2) 恢复该快照导出的全部注册表分支并移除新增字体注册\n3) 调度 {manifest.Originals.Count} 个原字体在下次启动前原子还原（不会消耗或破坏备份原件）\n4) 清理 FontCache 系统缓存。",
-            PrimaryButtonText = "开始校验并调度还原",
+            Title = manifest.IsGoldenBaseline ? "还原为 Windows 原版字体？" : $"还原到快照 {manifest.Id}？",
+            Content = "还原时会：\n" +
+                      "1. 校验备份文件完整性\n" +
+                      "2. 恢复对应的注册表项\n" +
+                      $"3. 将 {manifest.Originals.Count} 个原版字体加入下次启动前的替换队列\n" +
+                      "4. 清理字体缓存",
+            PrimaryButtonText = "开始还原",
             CloseButtonText = "取消",
             DefaultButton = ContentDialogButton.Primary
         };
@@ -110,12 +134,12 @@ public sealed partial class BackupPage : Page
             await Task.Run(() => _service.ScheduleRestoreAsync(manifest, AppState.Current.Options.OutputDataRoot, progress));
             RefreshBackups();
             BtnRebootAfterRestore.Visibility = Visibility.Visible;
-            ShowBanner(InfoBarSeverity.Success, "还原已调度完成",
-                "原版字体与注册表已准备就绪，请点击右上角“立即重启完成还原”按钮重启电脑，开机后可在「验证与高级工具」页一键修复 TrustedInstaller 权限。");
+            ShowBanner(InfoBarSeverity.Success, "还原已准备好",
+                "点击“立即重启完成还原”，重启后生效。开机后可到“验证与高级工具”修复文件权限。");
         }
         catch (Exception ex)
         {
-            ShowBanner(InfoBarSeverity.Error, "调度还原失败", ex.Message);
+            ShowBanner(InfoBarSeverity.Error, "还原失败", ex.Message);
         }
         finally
         {
@@ -132,8 +156,8 @@ public sealed partial class BackupPage : Page
         var report = await Task.Run(() => _service.VerifyBackupIntegrity(m));
         if (report.IsHealthy)
         {
-            ShowBanner(InfoBarSeverity.Success, $"备份完整健康 ({m.Id})",
-                $"全部 {report.VerifiedFiles}/{report.TotalFiles} 个字体文件 SHA-256 校验通过，包含 {report.RegistryBackupsPresent} 个注册表 .reg 备份文件。");
+            ShowBanner(InfoBarSeverity.Success, "备份校验通过",
+                $"{report.VerifiedFiles}/{report.TotalFiles} 个字体文件校验一致，包含 {report.RegistryBackupsPresent} 个注册表备份。");
         }
         else
         {
@@ -154,11 +178,11 @@ public sealed partial class BackupPage : Page
         try
         {
             await _service.ExportBackupToZipAsync(m, outZip);
-            ShowBanner(InfoBarSeverity.Success, "备份包已导出", $"已归档保存至：{outZip}");
+            ShowBanner(InfoBarSeverity.Success, "备份已导出", $"已保存到：{outZip}");
         }
         catch (Exception ex)
         {
-            ShowBanner(InfoBarSeverity.Error, "导出 ZIP 失败", ex.Message);
+            ShowBanner(InfoBarSeverity.Error, "导出失败", ex.Message);
         }
     }
 
@@ -171,11 +195,11 @@ public sealed partial class BackupPage : Page
         {
             var imported = await _service.ImportBackupFromZipAsync(zipPath, AppState.Current.Options.OutputDataRoot);
             RefreshBackups();
-            ShowBanner(InfoBarSeverity.Success, "外部备份已导入", $"已导入快照 {imported.Id}（含 {imported.Originals.Count} 个字体文件）。");
+            ShowBanner(InfoBarSeverity.Success, "备份已导入", $"已导入快照 {imported.Id}（{imported.Originals.Count} 个字体文件）。");
         }
         catch (Exception ex)
         {
-            ShowBanner(InfoBarSeverity.Error, "导入备份失败", ex.Message);
+            ShowBanner(InfoBarSeverity.Error, "导入失败", ex.Message);
         }
     }
 
@@ -197,8 +221,8 @@ public sealed partial class BackupPage : Page
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
-            Title = "确认删除此备份快照？",
-            Content = $"将永久删除 {m.BackupDirectory}，此操作不可撤销（系统出厂基线不会受影响）。",
+            Title = "删除这个备份？",
+            Content = $"将删除 {m.BackupDirectory}，删除后无法恢复。系统原版字体备份不受影响。",
             PrimaryButtonText = "删除",
             CloseButtonText = "取消"
         };
@@ -208,7 +232,7 @@ public sealed partial class BackupPage : Page
         {
             _service.DeleteBackup(m);
             RefreshBackups();
-            ShowBanner(InfoBarSeverity.Informational, "快照已删除", m.Id);
+            ShowBanner(InfoBarSeverity.Informational, "已删除", m.Id);
         }
         catch (Exception ex)
         {
@@ -219,7 +243,7 @@ public sealed partial class BackupPage : Page
     private void RefreshBackups_Click(object sender, RoutedEventArgs e) => RefreshBackups();
 
     private void RebootAfterRestore_Click(object sender, RoutedEventArgs e) =>
-        _acl.TriggerSystemReboot(5, "WinFontStudio 还原原始系统字体重启");
+        _acl.TriggerSystemReboot(5, "WinFontStudio 还原系统原版字体重启");
 
     private void ShowBanner(InfoBarSeverity severity, string title, string message)
     {

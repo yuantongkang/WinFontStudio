@@ -22,8 +22,8 @@ public sealed partial class RenderingPage : Page
         BindSnapshot(snap);
         MacTypeInfoBar.Severity = snap.MacTypeDetected ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
         MacTypeInfoBar.Message = snap.MacTypeDetected
-            ? $"{snap.MacTypeServiceStatus}（{snap.MacTypeInstallPath}）。若同时开启 MacType 服务加载，请实测兼容性；仅用本页系统级 ClearType 参数零侵入更稳定。"
-            : snap.MacTypeServiceStatus ?? "当前使用 Windows 原生 ClearType / DirectWrite 渲染引擎。";
+            ? $"{snap.MacTypeServiceStatus}：{snap.MacTypeInstallPath}。同时启用 MacType 时可能相互影响，请先确认兼容性。"
+            : snap.MacTypeServiceStatus ?? "当前使用 Windows 自带的 ClearType / DirectWrite 渲染。";
     }
 
     private void BindSnapshot(RenderingSettingsSnapshot snap)
@@ -56,9 +56,9 @@ public sealed partial class RenderingPage : Page
         {
             return;
         }
-        GammaLabel.Text = $"笔画浓度 Gamma：{(int)Math.Round(GammaSlider.Value)}（数值越大笔画越饱满深沉）";
-        ClearTypeLevelLabel.Text = $"DirectWrite ClearType 强度：{(int)Math.Round(ClearTypeLevelSlider.Value)}";
-        ContrastLabel.Text = $"DirectWrite 对比度增强：{(int)Math.Round(ContrastSlider.Value)}";
+        GammaLabel.Text = $"笔画粗细 Gamma：{(int)Math.Round(GammaSlider.Value)}";
+        ClearTypeLevelLabel.Text = $"ClearType 强度：{(int)Math.Round(ClearTypeLevelSlider.Value)}";
+        ContrastLabel.Text = $"对比度增强：{(int)Math.Round(ContrastSlider.Value)}";
     }
 
     private void ApplyRender_Click(object sender, RoutedEventArgs e)
@@ -67,12 +67,12 @@ public sealed partial class RenderingPage : Page
         {
             var cfg = ReadFromUi();
             _service.Apply(cfg);
-            ShowBanner(InfoBarSeverity.Success, "渲染参数已生效",
-                $"已写入 ClearType / Avalon.Graphics（Gamma={cfg.FontSmoothingGamma}，对比度={cfg.EnhancedContrastLevel}），部分应用重新打开后观感更新。");
+            ShowBanner(InfoBarSeverity.Success, "渲染参数已应用",
+                $"Gamma {cfg.FontSmoothingGamma} · 对比度 {cfg.EnhancedContrastLevel}。部分应用重新打开后生效。");
         }
         catch (Exception ex)
         {
-            ShowBanner(InfoBarSeverity.Error, "应用渲染参数失败", ex.Message);
+            ShowBanner(InfoBarSeverity.Error, "应用失败", ex.Message);
         }
     }
 
@@ -81,7 +81,7 @@ public sealed partial class RenderingPage : Page
         var preset = RenderingTuningService.CreatePresetCrispMacLike();
         BindSnapshot(preset);
         _service.Apply(preset);
-        ShowBanner(InfoBarSeverity.Success, "已应用类 macOS / MacType 饱满锐利预设", "Gamma=1800，DirectWrite 对比度增强=80，已广播生效。");
+        ShowBanner(InfoBarSeverity.Success, "已应用清晰预设", "Gamma 1800 · 对比度 80。");
     }
 
     private void PresetWinDefault_Click(object sender, RoutedEventArgs e)
@@ -89,13 +89,13 @@ public sealed partial class RenderingPage : Page
         var preset = RenderingTuningService.CreatePresetWindowsDefault();
         BindSnapshot(preset);
         _service.Apply(preset);
-        ShowBanner(InfoBarSeverity.Success, "已恢复 Windows 11 默认渲染参数", "Gamma=1200，DirectWrite 对比度增强=50。");
+        ShowBanner(InfoBarSeverity.Success, "已恢复 Windows 11 默认", "Gamma 1200 · 对比度 50。");
     }
 
     private void ReloadRender_Click(object sender, RoutedEventArgs e)
     {
         LoadCurrent();
-        ShowBanner(InfoBarSeverity.Informational, "已刷新", "已重新读取当前系统的 ClearType 与 DirectWrite 参数。");
+        ShowBanner(InfoBarSeverity.Informational, "已刷新", "已重新读取当前渲染参数。");
     }
 
     private void ShowBanner(InfoBarSeverity severity, string title, string message)

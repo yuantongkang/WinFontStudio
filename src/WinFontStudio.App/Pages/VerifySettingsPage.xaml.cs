@@ -32,7 +32,15 @@ public sealed partial class VerifySettingsPage : Page
     {
         var report = _verify.RunVerification(AppState.Current.Options.OutputDataRoot);
         VerifyListView.ItemsSource = report.Items;
-        VerifySummaryText.Text = $"最近部署：{report.LatestManifestId} · 核验通过 {report.PassedCount}/{report.TotalChecked} · 待重启队列 {report.PendingRenameCount} 项 · FontCache：{report.FontCacheServiceStatus}";
+        string cacheText = report.FontCacheServiceStatus switch
+        {
+            "Running" => "运行中",
+            "Stopped" => "已停止",
+            "Unknown" => "未知",
+            "N/A" => "不适用",
+            _ => report.FontCacheServiceStatus
+        };
+        VerifySummaryText.Text = $"最近部署：{report.LatestManifestId} · 校验通过 {report.PassedCount}/{report.TotalChecked} · 待重启 {report.PendingRenameCount} 项 · 字体缓存：{cacheText}";
     }
 
     private void RunDirectWriteProbe()
@@ -44,14 +52,14 @@ public sealed partial class VerifySettingsPage : Page
     private void ProbeDirectWrite_Click(object sender, RoutedEventArgs e)
     {
         RunDirectWriteProbe();
-        ShowBanner(InfoBarSeverity.Success, "DirectWrite 实时探测完成", "已通过原生 dwrite.dll COM 接口刷新全部核心系统字体族的实际文件映射。");
+        ShowBanner(InfoBarSeverity.Success, "检测完成", "已重新读取各字体当前使用的文件。");
     }
 
     private void RunVerify_Click(object sender, RoutedEventArgs e)
     {
         RunVerification();
         RunDirectWriteProbe();
-        ShowBanner(InfoBarSeverity.Informational, "系统核验已刷新", VerifySummaryText.Text);
+        ShowBanner(InfoBarSeverity.Informational, "校验已刷新", VerifySummaryText.Text);
     }
 
     private void ExecModeRadios_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -85,14 +93,14 @@ public sealed partial class VerifySettingsPage : Page
         var locks = await Task.Run(() => _lockInspector.InspectLocks(coreFiles));
         if (locks.Count == 0)
         {
-            ShowBanner(InfoBarSeverity.Success, "未检测到用户态进程独占锁定",
-                "Restart Manager 未发现阻止替换的普通用户态进程（系统内核/fontdrvhost 映射由启动前原子替换 MoveFileEx 无缝处理）。");
+            ShowBanner(InfoBarSeverity.Success, "没有发现占用字体的程序",
+                "未发现阻止替换的普通程序，重启时会自动完成替换。");
         }
         else
         {
             string detail = string.Join("、", locks.Take(10).Select(l => $"{l.ApplicationName} (PID {l.ProcessId})"));
-            ShowBanner(InfoBarSeverity.Informational, $"检测到 {locks.Count} 个进程正在使用核心系统字体",
-                $"占用进程：{detail}。建议使用默认的“启动前原子替换”模式，无需强杀进程。");
+            ShowBanner(InfoBarSeverity.Informational, $"有 {locks.Count} 个程序正在使用系统字体",
+                $"占用进程：{detail}。建议使用默认的“重启前替换”，无需关闭这些程序。");
         }
     }
 
@@ -103,14 +111,14 @@ public sealed partial class VerifySettingsPage : Page
             var (fixedCnt, warns) = await Task.Run(() => _verify.FinalizeLatestDeploymentAcls(AppState.Current.Options.OutputDataRoot));
             ShowBanner(
                 warns.Count == 0 ? InfoBarSeverity.Success : InfoBarSeverity.Warning,
-                $"ACL 修复完成（{fixedCnt} 个文件）",
+                $"权限已恢复（{fixedCnt} 个文件）",
                 warns.Count == 0
-                    ? "已将所有已替换系统字体的所有者与访问控制列表还原为标准 NT SERVICE\\TrustedInstaller 权限。"
-                    : $"修复 {fixedCnt} 个文件，另有 {warns.Count} 条提示：{string.Join("；", warns.Take(3))}");
+                    ? "字体所有者已恢复为 NT SERVICE\\TrustedInstaller。"
+                    : $"已处理 {fixedCnt} 个文件，另有 {warns.Count} 条提示：{string.Join("；", warns.Take(3))}");
         }
         catch (Exception ex)
         {
-            ShowBanner(InfoBarSeverity.Error, "ACL 修复失败", ex.Message);
+            ShowBanner(InfoBarSeverity.Error, "恢复权限失败", ex.Message);
         }
     }
 
@@ -120,7 +128,7 @@ public sealed partial class VerifySettingsPage : Page
         {
             var (_, summary) = await Task.Run(() => _acl.ClearSystemFontCache());
             RunVerification();
-            ShowBanner(InfoBarSeverity.Success, "系统字体缓存已清理", summary);
+            ShowBanner(InfoBarSeverity.Success, "字体缓存已清理", summary);
         }
         catch (Exception ex)
         {
@@ -133,13 +141,13 @@ public sealed partial class VerifySettingsPage : Page
         var probe = await _fontTools.ProbeAsync();
         if (probe.IsAvailable)
         {
-            ShowBanner(InfoBarSeverity.Success, "已检测到本机 fontTools 精确静态化引擎",
-                $"可执行程序：{probe.PythonExecutable} · fontTools 版本：{probe.VersionText}。单文件可变字体（如 OPPO Sans 4.0）将自动导出 300/350/400/600/700 精确静态字重。");
+            ShowBanner(InfoBarSeverity.Success, "已检测到 fontTools",
+                $"Python：{probe.PythonExecutable} · fontTools {probe.VersionText}。可变字体会生成 300/350/400/600/700 静态字重。");
         }
         else
         {
-            ShowBanner(InfoBarSeverity.Informational, "未检测到 Python fontTools（纯 C# 引擎仍可正常工作）",
-                "鸿蒙（HarmonyOS Sans）/ 小米（MiSans）自带原生多静态字重，无需 fontTools。如需对单文件可变字体做精确多字重静态化，可安装 Python 并执行 pip install fonttools。");
+            ShowBanner(InfoBarSeverity.Informational, "未检测到 fontTools",
+                "不影响使用：鸿蒙、小米等字体自带多个字重，可变字体会用内置方式处理。如需精确静态字重，可安装 Python 和 fonttools。");
         }
     }
 
@@ -148,10 +156,10 @@ public sealed partial class VerifySettingsPage : Page
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
-            Title = "确认重启进入 Windows 11 高级启动（WinRE）？",
-            Content = "系统将在 5 秒后重启并进入「疑难解答 -> 高级选项 -> 命令提示符 / 启动设置（安全模式）」。\n\n" +
-                      "你的备份目录（C:\\ProgramData\\WinFontStudio\\Backups\\）与导出字体包内均已自动生成 WinRE-Restore.cmd / WinRE-Apply.cmd，进入恢复命令行直接运行即可自动识别系统盘符完成恢复或覆盖。",
-            PrimaryButtonText = "立即进入高级启动",
+            Title = "重启到 Windows 恢复环境？",
+            Content = "电脑将在 5 秒后重启并进入 Windows 恢复环境，可在“疑难解答 → 高级选项 → 命令提示符”中操作。\n\n" +
+                      "备份目录（C:\\ProgramData\\WinFontStudio\\Backups\\）和导出的替换包内都有 WinRE 恢复脚本，运行后会按实际盘符完成恢复。",
+            PrimaryButtonText = "重启到恢复环境",
             CloseButtonText = "取消"
         };
 

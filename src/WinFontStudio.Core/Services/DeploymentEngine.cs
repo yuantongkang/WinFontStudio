@@ -81,7 +81,7 @@ public sealed class DeploymentEngine
         snapshot.AddedRegistryValues = package.RegistryValuesToAdd;
 
         // Step 3.5: Fail-closed pre-flight validation (OpenType integrity + kernel FontAssoc BSOD guard + boot-safe ACLs)
-        progress?.Report(new OperationProgress(66, "校验字体与开机权限", "正在逐文件验证字体结构、内核 FontAssoc 名称及 Windows 11 开机必需读权限..."));
+        progress?.Report(new OperationProgress(66, "检查字体与权限", "正在检查字体结构、中文族名和文件权限..."));
         var (assocFontFile, assocFontPackage) = _registry.ReadKernelFontAssoc();
         foreach (var gen in package.GeneratedFiles)
         {
@@ -96,7 +96,7 @@ public sealed class DeploymentEngine
                 !WinFontStudio.Core.OpenType.SfntFont.ContainsWindowsFamilyName(src, assocFontPackage))
             {
                 throw new InvalidOperationException(
-                    $"安全拦截：{gen.FileName} 缺少系统 FontAssoc 必需族名「{assocFontPackage}」，继续部署将导致 win32kfull.sys 开机蓝屏 (0x3B)，已中止！");
+                    $"安全检查未通过：{gen.FileName} 缺少系统必需的族名「{assocFontPackage}」。继续替换可能导致开机蓝屏，已中止。");
             }
 
             if (OperatingSystem.IsWindows())
@@ -225,8 +225,8 @@ public sealed class DeploymentEngine
         string latestPath = Path.Combine(options.OutputDataRoot, "latest-deployment.txt");
         await File.WriteAllTextAsync(latestPath, snapshot.Id, ct);
 
-        string summary = $"部署就绪：生成 {package.GeneratedFiles.Count} 个字体（启动前原子替换 {bootScheduled} 项，热替换 {hotSwapped} 项），" +
-                         $"清理斜体 {package.FilesToRemove.Count} 项，更新 FontLink {fontLinkUpdated} 条。";
+        string summary = $"已生成 {package.GeneratedFiles.Count} 个字体文件（重启前替换 {bootScheduled} 项，热替换 {hotSwapped} 项），" +
+                         $"清理斜体 {package.FilesToRemove.Count} 项。";
         progress?.Report(new OperationProgress(100, "部署完成", summary));
 
         return new DeploymentOutcome(

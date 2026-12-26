@@ -37,7 +37,7 @@ public sealed class SystemVerifyService
                     FamilyLabel = gen.Kind,
                     ExistsOnDisk = exists,
                     HashMatchesExpected = match,
-                    StatusText = match ? "已生效（SHA-256 一致）" : (exists ? "待重启或文件已变更" : "文件缺失"),
+                    StatusText = match ? "已生效" : (exists ? "待重启或文件已变化" : "文件缺失"),
                     ActualSha256Short = actualHash.Length >= 12 ? actualHash[..12] : "-",
                     ExpectedSha256Short = gen.Sha256.Length >= 12 ? gen.Sha256[..12] : "-"
                 });
@@ -47,7 +47,7 @@ public sealed class SystemVerifyService
         return new SystemVerifyReport
         {
             CheckedAt = DateTimeOffset.Now,
-            LatestManifestId = latestDeploy?.Id ?? "(尚无部署记录)",
+            LatestManifestId = latestDeploy?.Id ?? "无",
             TotalChecked = items.Count,
             PassedCount = pass,
             FailedCount = fail,

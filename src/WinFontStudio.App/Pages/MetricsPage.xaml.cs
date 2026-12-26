@@ -183,7 +183,7 @@ public sealed partial class MetricsPage : Page
         {
             _service.ApplyUniformFont(family, pt, weight);
             LoadCurrentMetrics();
-            ShowBanner(InfoBarSeverity.Success, "已统一应用界面字体", $"全部 6 项 WindowMetrics 已切换为 {family} {pt}pt (字重 {weight}) 并广播生效。");
+            ShowBanner(InfoBarSeverity.Success, "已应用", $"6 项字体已设置为 {family} {pt}pt，字重 {weight}。");
         }
         catch (Exception ex)
         {
@@ -202,7 +202,7 @@ public sealed partial class MetricsPage : Page
                 item.FontWeight = weightBox.SelectedItem is ComboBoxItem cbi && cbi.Tag is int w ? w : 400;
             }
             _service.Apply(_snapshot);
-            ShowBanner(InfoBarSeverity.Success, "分项微调已生效", "已写入 NONCLIENTMETRICS / IconTitleLogFont 并通知所有窗口刷新（部分应用重新打开后生效）。");
+            ShowBanner(InfoBarSeverity.Success, "修改已应用", "部分窗口重新打开后生效。");
         }
         catch (Exception ex)
         {
@@ -217,7 +217,7 @@ public sealed partial class MetricsPage : Page
             var def = WindowMetricsService.CreateWindows11Defaults(_snapshot.Dpi, "Microsoft YaHei UI");
             _service.Apply(def);
             LoadCurrentMetrics();
-            ShowBanner(InfoBarSeverity.Success, "已恢复 Windows 11 默认界面字体", "全部 6 项指标已恢复为 Microsoft YaHei UI 9pt。");
+            ShowBanner(InfoBarSeverity.Success, "已恢复 Windows 11 默认", "6 项字体已恢复为 Microsoft YaHei UI 9pt。");
         }
         catch (Exception ex)
         {
@@ -229,7 +229,7 @@ public sealed partial class MetricsPage : Page
     {
         LoadAvailableFonts();
         LoadCurrentMetrics();
-        ShowBanner(InfoBarSeverity.Informational, "已刷新", "已重新读取当前 Windows Metrics 字体设置。");
+        ShowBanner(InfoBarSeverity.Informational, "已刷新", "已重新读取当前设置。");
     }
 
     private void ShowBanner(InfoBarSeverity severity, string title, string msg)

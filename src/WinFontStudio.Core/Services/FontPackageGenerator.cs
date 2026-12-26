@@ -51,21 +51,21 @@ public sealed class FontPackageGenerator
         string? pythonExe = null;
         if (primarySource.IsVariableFont && options.PreferFontToolsInstancer && staticPool.Count == 0)
         {
-            progress?.Report(new OperationProgress(4, "检测引擎", "检测本机 fontTools 可变字体静态化支持..."));
+            progress?.Report(new OperationProgress(4, "检测 fontTools", "正在检测 fontTools 是否可用..."));
             var probe = await _fontTools.ProbeAsync(ct);
             if (probe.IsAvailable)
             {
                 pythonExe = probe.PythonExecutable;
-                progress?.Report(new OperationProgress(8, "静态化引擎", $"已启用 fontTools {probe.VersionText} 精确多字重静态化"));
+                progress?.Report(new OperationProgress(8, "生成静态字重", $"使用 fontTools {probe.VersionText} 生成静态字重"));
             }
             else
             {
-                progress?.Report(new OperationProgress(8, "纯 C# 引擎", "未检测到 fontTools，使用纯 C# 内置 OpenType 重写引擎"));
+                progress?.Report(new OperationProgress(8, "生成字体", "未检测到 fontTools，使用内置方式处理"));
             }
         }
         else if (staticPool.Count > 1)
         {
-            progress?.Report(new OperationProgress(8, "多字重原生匹配", $"检测到 {staticPool.Count} 个原生静态字重，将按目标字重精确匹配"));
+            progress?.Report(new OperationProgress(8, "匹配字重", $"找到 {staticPool.Count} 个原生字重，将按目标字重匹配"));
         }
 
         var weightFontCache = new Dictionary<int, SfntFont>();

@@ -12,8 +12,8 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Spacing="4">
-            <TextBlock Text="系统字体替换清单" Style="{StaticResource TitleTextBlockStyle}" />
-            <TextBlock Text="精细控制每一个系统字体文件的替换/清理行为；系统图标与符号字体（Segoe Fluent Icons / Emoji / Symbol）已强制锁定保护。"
+            <TextBlock Text="系统字体清单" Style="{StaticResource TitleTextBlockStyle}" />
+            <TextBlock Text="选择要替换或清理的字体。图标和符号字体默认锁定，避免界面图标异常。"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
         </StackPanel>
 
@@ -25,12 +25,12 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Grid.Column="0" Text="分类筛选：" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="0" Text="分类：" VerticalAlignment="Center" />
                 <ComboBox x:Name="CategoryFilterBox" Grid.Column="1" HorizontalAlignment="Stretch" SelectionChanged="CategoryFilterBox_SelectionChanged" />
                 <TextBlock x:Name="SummaryText" Grid.Column="2" VerticalAlignment="Center" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                 <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8">
-                    <Button Content="套用激进全量" Click="ApplyAggressive_Click" />
-                    <Button Content="套用核心 UI" Click="ApplyCore_Click" />
+                    <Button Content="全量预设" Click="ApplyAggressive_Click" />
+                    <Button Content="界面预设" Click="ApplyCore_Click" />
                 </StackPanel>
             </Grid>
         </Border>
@@ -65,7 +65,7 @@
                                 <TextBlock Text="{Binding ActionLabel}" FontSize="12" />
                             </Border>
 
-                            <Button Grid.Column="4" Content="指定源字体" IsEnabled="{Binding CanPickCustomSource}" Tag="{Binding FileName}" Click="PickCustomForTarget_Click" VerticalAlignment="Center" />
+                            <Button Grid.Column="4" Content="指定字体" IsEnabled="{Binding CanPickCustomSource}" Tag="{Binding FileName}" Click="PickCustomForTarget_Click" VerticalAlignment="Center" />
                         </Grid>
                     </Border>
                 </DataTemplate>
