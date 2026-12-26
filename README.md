@@ -8,6 +8,28 @@
   Windows 11 系统字体替换、界面字号微调、显示清晰度优化与安全还原工具
 </p>
 
+## 界面预览
+
+以下截图均来自 Windows 11 实机运行（已应用 OPPO Sans 4.0 全系统替换效果）：
+
+### 1. 替换系统字体（内置字体下载或本地导入）
+![替换系统字体](docs/screenshots/01-replace.png)
+
+### 2. 系统字体清单（逐项勾选，图标字体自动锁定）
+![系统字体清单](docs/screenshots/02-targets.png)
+
+### 3. 界面字体微调（调整标题栏、桌面图标、菜单等字体与字号）
+![界面字体微调](docs/screenshots/03-metrics.png)
+
+### 4. 字体渲染与平滑（调整 ClearType、Gamma 与对比度）
+![字体渲染与平滑](docs/screenshots/04-rendering.png)
+
+### 5. 备份与还原（原版字体备份与历史快照）
+![备份与还原](docs/screenshots/05-backup.png)
+
+### 6. 验证与高级工具（替换效果预览、文件校验与维护工具）
+![验证与高级工具](docs/screenshots/06-verify.png)
+
 ## 下载
 
 ### 方式一：一行命令下载并打开（推荐，免去手动「解除锁定」）
@@ -40,28 +62,6 @@ irm https://raw.githubusercontent.com/yuantongkang/WinFontStudio/main/scripts/in
 4. **重启电脑，全系统生效**
    - 替换准备完成后按提示重启一次电脑，重新进入桌面后，系统设置、开始菜单、文件资源管理器、右键菜单及各类软件就会全部换成新字体。
    - **想改回原版？** 打开左侧「备份与还原」，点「还原到原版字体」并重启即可恢复。
-
-## 界面预览
-
-以下截图均来自 Windows 11 实机运行（已应用 OPPO Sans 4.0 全系统替换效果）：
-
-### 1. 替换系统字体（内置字体下载或本地导入）
-![替换系统字体](docs/screenshots/01-replace.png)
-
-### 2. 系统字体清单（逐项勾选，图标字体自动锁定）
-![系统字体清单](docs/screenshots/02-targets.png)
-
-### 3. 界面字体微调（调整标题栏、桌面图标、菜单等字体与字号）
-![界面字体微调](docs/screenshots/03-metrics.png)
-
-### 4. 字体渲染与平滑（调整 ClearType、Gamma 与对比度）
-![字体渲染与平滑](docs/screenshots/04-rendering.png)
-
-### 5. 备份与还原（原版字体备份与历史快照）
-![备份与还原](docs/screenshots/05-backup.png)
-
-### 6. 验证与高级工具（替换效果预览、文件校验与维护工具）
-![验证与高级工具](docs/screenshots/06-verify.png)
 
 ## Windows 11 换系统字体，后台到底要经历哪些步骤？（原理解析）
 
