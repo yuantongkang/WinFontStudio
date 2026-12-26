@@ -5,7 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Spacing="16" MaxWidth="1020" Padding="0,0,12,24">
+        <StackPanel Spacing="16" MaxWidth="1020" HorizontalAlignment="Stretch" Padding="0,0,12,24">
             <StackPanel Spacing="4">
                 <TextBlock Text="备份与还原" Style="{StaticResource TitleTextBlockStyle}" />
                 <TextBlock Text="修改前会自动备份原版字体和注册表，每次替换都会保存一份快照，可随时还原。"

@@ -6,7 +6,7 @@
     xmlns:controls="using:CommunityToolkit.WinUI.Controls">
 
     <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Spacing="16" MaxWidth="1040" Padding="0,0,12,24">
+        <StackPanel Spacing="16" MaxWidth="1040" HorizontalAlignment="Stretch" Padding="0,0,12,24">
             <StackPanel Spacing="4">
                 <TextBlock Text="验证与高级工具" Style="{StaticResource TitleTextBlockStyle}" />
                 <TextBlock Text="查看字体替换结果，检查文件占用，并处理权限、缓存和恢复环境。"
