@@ -74,6 +74,7 @@ public sealed class BackupFileRecord
     public long OriginalSize { get; set; }
     public string BackupFilePath { get; set; } = string.Empty;
     public bool WasRemoved { get; set; }
+    public bool Reused { get; set; }
 }
 
 public sealed class GeneratedFileRecord

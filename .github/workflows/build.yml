@@ -61,7 +61,7 @@ jobs:
             $version = $Matches[1]
             if ($version -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$') { throw '请使用有效的发布版本号。' }
           } else {
-            $version = '0.1.5'
+            $version = '0.1.6'
           }
           "version=$version" >> $env:GITHUB_OUTPUT
           Write-Host "App version: $version"

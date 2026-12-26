@@ -8,7 +8,7 @@
     <Product>WinFont Studio</Product>
     <Company>WinFont Studio</Company>
     <Copyright>Copyright (c) 2026 yuantongkang</Copyright>
-    <Version>0.1.5</Version>
+    <Version>0.1.6</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ApplicationIcon>..\WinFontStudio.App\Assets\WinFontStudio.ico</ApplicationIcon>
     <ApplicationManifest>..\WinFontStudio.App\app.manifest</ApplicationManifest>

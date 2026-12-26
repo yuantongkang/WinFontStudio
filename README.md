@@ -79,7 +79,8 @@ irm https://raw.githubusercontent.com/yuantongkang/WinFontStudio/main/scripts/in
 
 1. **先备份原厂字库和字体注册表**
    - 替换前备份系统字体、`Fonts`、`FontLink`、`FontSubstitutes`、`WindowMetrics` 和已存在的 `Avalon.Graphics` 分支。新备份会记录字体和注册表文件的 SHA-256。`FontAssoc` 用于读取开机所需字体信息。
-   - 首次修改会锁定一份「出厂基线」，后续每次替换还会生成独立快照和应急恢复脚本（`WinRE-Restore.cmd`），哪怕系统进不去桌面，也能在 Windows 高级启动的命令行里一键恢复。
+   - 首次备份保留完整基线。之后的快照按 SHA-256 匹配本机已有备份，内容一致时通过 NTFS 硬链接复用磁盘空间，不支持硬链接时自动复制。资源管理器仍会列出完整文件。删除某一快照不影响其他快照，导出 ZIP 也是完整副本。请勿手工编辑备份文件，硬链接共享同一份内容。旧快照不会被自动改写。
+   - 应用内还原时，只有缺失或内容改变的字体会进入重启队列，未改变的注册表分支也会跳过。若全部一致，不清缓存、不要求重启。每份快照均附带应急恢复脚本（`WinRE-Restore.cmd`）。
 
 2. **修改字体文件「内部名称」并封装成 Windows 识别的格式**
    - Windows 识别字体看的是字体文件内部的 OpenType 元数据，而不是文件名本身：

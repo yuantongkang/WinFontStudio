@@ -19,7 +19,15 @@ public sealed class BackupRowViewModel
     public string BadgeText => Manifest.IsGoldenBaseline
         ? "原始微软字体 · 已锁定"
         : $"{FormatPreset(Manifest.PresetName)} · {FormatStatus(Manifest.Status)}";
-    public string Subtitle => $"原字体 {Manifest.Originals.Count} 个 · 注册表 {Manifest.RegistryBackupFiles.Count} 组 · 含恢复脚本";
+    public string Subtitle
+    {
+        get
+        {
+            int reused = Manifest.Originals.Count(r => r.Reused);
+            string fonts = reused == 0 ? $"字体 {Manifest.Originals.Count} 个" : $"新存 {Manifest.Originals.Count - reused} 个 · 复用 {reused} 个";
+            return $"{fonts} · 注册表 {Manifest.RegistryBackupFiles.Count} 组 · 含恢复脚本";
+        }
+    }
     public string PathText => Manifest.BackupDirectory;
     public bool CanDelete => !Manifest.IsGoldenBaseline;
 
@@ -40,6 +48,7 @@ public sealed class BackupRowViewModel
         "prepared-pending-reboot" => "待重启生效",
         "active" => "当前生效",
         "restore-scheduled" => "待重启还原",
+        "restored" => "已还原",
         _ => status ?? string.Empty
     };
 }
@@ -117,11 +126,7 @@ public sealed partial class BackupPage : Page
         {
             XamlRoot = XamlRoot,
             Title = manifest.IsGoldenBaseline ? "还原为 Windows 原版字体？" : $"还原到快照 {manifest.Id}？",
-            Content = "还原时会：\n" +
-                      "1. 校验备份文件完整性\n" +
-                      "2. 恢复对应的注册表项\n" +
-                      $"3. 将 {manifest.Originals.Count} 个原版字体加入下次启动前的替换队列\n" +
-                      "4. 清理字体缓存",
+            Content = "将校验备份，跳过内容相同的字体和注册表分支。仅还原缺失或有变化的字体，并移除本工具在此后添加且未被其他程序修改的字体。",
             PrimaryButtonText = "开始还原",
             CloseButtonText = "取消",
             DefaultButton = ContentDialogButton.Primary
@@ -133,11 +138,13 @@ public sealed partial class BackupPage : Page
         var progress = new Progress<OperationProgress>(p => BackupProgressBar.Value = p.Percent);
         try
         {
-            await Task.Run(() => _service.ScheduleRestoreAsync(manifest, AppState.Current.Options.OutputDataRoot, progress));
+            var result = await Task.Run(() => _service.RestoreChangesAsync(manifest, AppState.Current.Options.OutputDataRoot, progress));
             RefreshBackups();
-            BtnRebootAfterRestore.Visibility = Visibility.Visible;
-            ShowBanner(InfoBarSeverity.Success, "还原已准备好",
-                "点击“立即重启完成还原”，重启后生效。开机后可到“验证与高级工具”修复文件权限。");
+            BtnRebootAfterRestore.Visibility = result.RebootRequired ? Visibility.Visible : Visibility.Collapsed;
+            string title = result.RebootRequired ? "还原已准备好" : result.HasChanges ? "注册表已还原" : "与备份一致，无需还原";
+            ShowBanner(InfoBarSeverity.Success, title,
+                $"还原 {result.Replaced} 个字体，移除 {result.Removed} 个，跳过 {result.Skipped} 个相同文件，恢复 {result.RegistryBranches} 组注册表。" +
+                (result.RebootRequired ? "请重启电脑完成还原。" : "无需重启。"));
         }
         catch (Exception ex)
         {
