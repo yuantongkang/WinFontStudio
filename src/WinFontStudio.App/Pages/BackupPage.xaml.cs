@@ -35,6 +35,8 @@ public sealed class BackupRowViewModel
     {
         "baseline" => "原始备份",
         "prepared" => "已备份",
+        "imported" => "已导入",
+        "deploying" => "部署尚未确认完成",
         "prepared-pending-reboot" => "待重启生效",
         "active" => "当前生效",
         "restore-scheduled" => "待重启还原",
@@ -153,7 +155,9 @@ public sealed partial class BackupPage : Page
         var m = _backups.FirstOrDefault(b => b.Id == id);
         if (m == null) return;
 
-        var report = await Task.Run(() => _service.VerifyBackupIntegrity(m));
+        BackupIntegrityReport report;
+        try { report = await Task.Run(() => _service.VerifyBackupIntegrity(m)); }
+        catch (Exception ex) { ShowBanner(InfoBarSeverity.Error, "备份校验失败", ex.Message); return; }
         if (report.IsHealthy)
         {
             ShowBanner(InfoBarSeverity.Success, "备份校验通过",

@@ -30,6 +30,7 @@ public static class TtcBuilder
         // Deduplicate table blobs across all faces while keeping 'head' separate per face if bytes differ
         var uniqueTables = new List<(byte[] Bytes, uint Checksum, int Offset)>();
         var dedupMap = new Dictionary<string, int>(StringComparer.Ordinal);
+        var shared = new Dictionary<(string Tag, byte[] Bytes), int>();
         var faceTableRefs = new List<List<(string Tag, int UniqueIndex)>>(numFonts);
 
         int dataCursor = BigEndianIO.Pad4(dirCursor);
@@ -40,6 +41,11 @@ public static class TtcBuilder
             foreach (string tag in faceTags[f])
             {
                 byte[] bytes = faces[f].Tables[tag];
+                if (shared.TryGetValue((tag, bytes), out int existing))
+                {
+                    refs.Add((tag, existing));
+                    continue;
+                }
                 if (tag == "head" && bytes.Length >= 12)
                 {
                     bytes = bytes.ToArray();
@@ -53,8 +59,9 @@ public static class TtcBuilder
                     idx = uniqueTables.Count;
                     uniqueTables.Add((bytes, checksum, dataCursor));
                     dedupMap[key] = idx;
-                    dataCursor += BigEndianIO.Pad4(bytes.Length);
+                    dataCursor = checked(dataCursor + BigEndianIO.Pad4(bytes.Length));
                 }
+                shared.Add((tag, faces[f].Tables[tag]), idx);
                 refs.Add((tag, idx));
             }
             faceTableRefs.Add(refs);

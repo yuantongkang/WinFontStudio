@@ -35,6 +35,12 @@ public sealed partial class ReplacePage : Page
     private void SyncOptionsFromState()
     {
         var opts = AppState.Current.Options;
+        PresetRadios.SelectedIndex = opts.Preset switch
+        {
+            ReplacementPreset.AggressiveFull => 0,
+            ReplacementPreset.CoreSystemUi => 1,
+            _ => -1
+        };
         ChkIncludeMono.IsChecked = opts.IncludeMonospace;
         ChkCleanItalics.IsChecked = opts.CleanNativeItalics;
         ChkFontLink.IsChecked = opts.UpdateFontLink;
@@ -100,7 +106,7 @@ public sealed partial class ReplacePage : Page
     {
         if (_isBusy) return;
         string url = CustomUrlBox.Text.Trim();
-        if (!Uri.TryCreate(url, UriKind.Absolute, out _))
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
         {
             ShowBanner(InfoBarSeverity.Warning, "下载链接无效", "请粘贴 .zip / .ttf / .otf 文件的直链地址。");
             return;
@@ -109,7 +115,7 @@ public sealed partial class ReplacePage : Page
         await RunBusyAsync(async (progress, ct) =>
         {
             string cacheDir = Path.Combine(AppState.Current.Options.OutputDataRoot, "Downloads", $"custom-{DateTime.Now:HHmmss}");
-            AppendLog($"开始下载：{url}");
+            AppendLog($"开始下载：{uri.Host}");
             var bundle = await _downloader.DownloadAndLoadBundleAsync(url, cacheDir, null, null, progress, ct);
             AppState.Current.SetLoadedFontBundle(bundle.PrimaryFont, bundle.AdditionalWeights);
             RefreshLoadedFontUi();
@@ -155,7 +161,7 @@ public sealed partial class ReplacePage : Page
         {
             progress.Report(new OperationProgress(30, "读取本地字体", $"正在读取 {Path.GetFileName(path)}..."));
             string extractDir = Path.Combine(AppState.Current.Options.OutputDataRoot, "Extracted", $"local-{DateTime.Now:HHmmss}");
-            var bundle = await Task.Run(() => FontDownloadService.LoadFromPathOrZip(path, extractDir), ct);
+            var bundle = await Task.Run(() => FontDownloadService.LoadFromPathOrZip(path, extractDir, ct: ct), ct);
             AppState.Current.SetLoadedFontBundle(bundle.PrimaryFont, bundle.AdditionalWeights);
             RefreshLoadedFontUi();
             progress.Report(new OperationProgress(100, "加载完成", $"已加载 {bundle.PrimaryFont.FamilyName}"));
@@ -200,13 +206,16 @@ public sealed partial class ReplacePage : Page
             return;
         }
 
+        var plan = AppState.Current.CapturePlan();
         var confirm = new ContentDialog
         {
             XamlRoot = XamlRoot,
             Title = "开始替换系统字体？",
             Content = $"将使用「{primary.FamilyName}」替换系统字体。\n\n" +
                       "• 替换前会备份原版字体和注册表\n" +
-                      "• 下次重启时自动完成文件替换，不会强制关闭正在使用的软件\n" +
+                      (plan.Options.ExecutionMode == ExecutionMode.BootAtomicMoveFileEx
+                          ? "• 下次重启时完成文件替换\n"
+                          : plan.Options.KillExplorerOnHotSwap ? "• 将关闭资源管理器并尝试立即替换，失败项将在重启时处理\n" : "• 尝试立即替换，失败项将在重启时处理\n") +
                       "• 重启后生效，之后可在“备份与还原”中恢复原版字体",
             PrimaryButtonText = "开始替换",
             CloseButtonText = "取消",
@@ -219,9 +228,9 @@ public sealed partial class ReplacePage : Page
         {
             var outcome = await Task.Run(() => _deployer.DeployAsync(
                 primary,
-                AppState.Current.AdditionalWeights,
-                AppState.Current.Targets,
-                AppState.Current.Options,
+                plan.Weights,
+                plan.Targets,
+                plan.Options,
                 progress,
                 ct), ct);
 
@@ -247,12 +256,14 @@ public sealed partial class ReplacePage : Page
 
         await RunBusyAsync(async (progress, ct) =>
         {
-            string outDir = Path.Combine(folder, $"FontPack-{FontPackageGenerator.MakeSafeFontFileName(primary.FamilyName, "")}");
+            string outDir = Path.Combine(folder, $"FontPack-{Path.GetFileNameWithoutExtension(FontPackageGenerator.MakeSafeFontFileName(primary.FamilyName, ""))}");
+            if (Directory.Exists(outDir)) outDir += $"-{Guid.NewGuid():N}";
+            var plan = AppState.Current.CapturePlan();
             var pkg = await Task.Run(() => _generator.GeneratePackageAsync(
                 primary,
-                AppState.Current.AdditionalWeights,
-                AppState.Current.Targets,
-                AppState.Current.Options,
+                plan.Weights,
+                plan.Targets,
+                plan.Options,
                 outDir,
                 progress,
                 ct), ct);
@@ -290,10 +301,11 @@ public sealed partial class ReplacePage : Page
 
     private async Task RunBusyAsync(Func<IProgress<OperationProgress>, CancellationToken, Task> work)
     {
+        if (_isBusy) return;
         _isBusy = true;
         _lastLoggedStage = string.Empty;
         _cts?.Dispose();
-        _cts = new CancellationTokenSource();
+        var current = _cts = new CancellationTokenSource();
 
         BtnDeploy.IsEnabled = false;
         BtnExportPack.IsEnabled = false;
@@ -307,7 +319,9 @@ public sealed partial class ReplacePage : Page
 
         var progress = new Progress<OperationProgress>(p =>
         {
-            double pct = Math.Clamp(p.Percent, 0, 100);
+            if (!_isBusy || current != _cts) return;
+            if (!p.CanCancel) BtnCancelTask.IsEnabled = false;
+            double pct = Math.Clamp(p.Percent, TaskProgressBar.Value, 100);
             TaskProgressBar.Value = pct;
             TaskPercentText.Text = $"{Math.Round(pct):0}%";
             TaskStageText.Text = $"[{p.Stage}] {p.Message}";
@@ -322,15 +336,20 @@ public sealed partial class ReplacePage : Page
 
         try
         {
-            await work(progress, _cts.Token);
+            await work(progress, current.Token);
+            TaskProgressBar.Value = 100;
+            TaskPercentText.Text = "100%";
+            TaskStageText.Text = "已完成";
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (current.IsCancellationRequested)
         {
+            TaskStageText.Text = "已取消";
             AppendLog("[已取消] 用户取消了操作。");
             ShowBanner(InfoBarSeverity.Warning, "已取消", "操作已停止。");
         }
         catch (Exception ex)
         {
+            TaskStageText.Text = "操作失败";
             AppendLog($"[错误] {ex.Message}");
             ShowBanner(InfoBarSeverity.Error, "操作失败", ex.Message);
         }

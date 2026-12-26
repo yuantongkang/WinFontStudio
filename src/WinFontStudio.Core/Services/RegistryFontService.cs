@@ -39,18 +39,24 @@ public sealed class RegistryFontService
         foreach (var (name, hiveKey) in BackupKeys)
         {
             string outFile = Path.Combine(regBackupDir, $"{name}.reg");
-            var (code, _) = RunNative("reg.exe", new[] { "export", hiveKey, outFile, "/y" });
-            if (code == 0 && File.Exists(outFile))
+            // Avalon.Graphics is absent until the user configures WPF text rendering.
+            if (name == "AvalonGraphics")
             {
-                exported.Add(outFile);
+                using var key = Registry.CurrentUser.OpenSubKey(hiveKey[5..]);
+                if (key == null) continue;
             }
+            var (code, output) = RunNative("reg.exe", new[] { "export", hiveKey, outFile, "/y" });
+            if (code != 0 || !File.Exists(outFile) || new FileInfo(outFile).Length == 0)
+                throw new IOException($"导出注册表 {name} 失败：{output}");
+            exported.Add(outFile);
         }
         return exported;
     }
 
     public void ImportRegistryBackupFile(string regFilePath)
     {
-        if (!OperatingSystem.IsWindows() || !File.Exists(regFilePath)) return;
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("还原注册表需要 Windows。");
+        if (!File.Exists(regFilePath)) throw new FileNotFoundException("注册表备份不存在。", regFilePath);
         var (code, output) = RunNative("reg.exe", new[] { "import", regFilePath });
         if (code != 0)
             throw new InvalidOperationException($"导入注册表备份失败 ({Path.GetFileName(regFilePath)}): {output}");
@@ -176,6 +182,24 @@ public sealed class RegistryFontService
         return key?.GetValue("PendingFileRenameOperations") as string[] ?? Array.Empty<string>();
     }
 
+    internal int PendingFontMoveCount()
+    {
+        var paths = ReadPendingFileRenameOperations();
+        string prefix = AclAndCacheService.WindowsFontsDir + "\\";
+        bool IsFont(string path) => path.TrimStart('!').Replace(@"\??\", "", StringComparison.Ordinal)
+            .StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+        int count = 0;
+        for (int i = 0; i < paths.Length; i += 2)
+            if (IsFont(paths[i]) || (i + 1 < paths.Length && IsFont(paths[i + 1]))) count++;
+        return count;
+    }
+
+    internal void EnsureNoPendingFontMoves()
+    {
+        if (PendingFontMoveCount() != 0)
+            throw new InvalidOperationException("已有系统字体变更等待生效，请重启并核验后再操作。");
+    }
+
     internal static (int ExitCode, string Output) RunNative(string exe, IEnumerable<string> args)
     {
         var psi = new ProcessStartInfo
@@ -189,9 +213,9 @@ public sealed class RegistryFontService
         foreach (string a in args) psi.ArgumentList.Add(a);
 
         using var proc = Process.Start(psi) ?? throw new InvalidOperationException($"无法启动 {exe}");
+        var error = proc.StandardError.ReadToEndAsync();
         string stdout = proc.StandardOutput.ReadToEnd();
-        string stderr = proc.StandardError.ReadToEnd();
         proc.WaitForExit();
-        return (proc.ExitCode, (stdout + "\n" + stderr).Trim());
+        return (proc.ExitCode, (stdout + "\n" + error.GetAwaiter().GetResult()).Trim());
     }
 }

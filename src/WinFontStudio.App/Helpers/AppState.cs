@@ -12,6 +12,9 @@ public sealed class AppState
     public List<FontTargetEntry> Targets { get; } = SystemFontCatalog.CreateDefaultCatalog();
     public ReplacementOptions Options { get; } = new();
 
+    public (SourceFontInfo[] Weights, FontTargetEntry[] Targets, ReplacementOptions Options) CapturePlan() =>
+        (AdditionalWeights.ToArray(), Targets.Select(t => t.Copy()).ToArray(), Options.Copy());
+
     public void SetLoadedFontBundle(SourceFontInfo primary, IReadOnlyList<SourceFontInfo> additionalWeights)
     {
         PrimarySourceFont = primary;

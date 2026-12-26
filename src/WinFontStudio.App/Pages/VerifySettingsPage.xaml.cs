@@ -24,13 +24,29 @@ public sealed partial class VerifySettingsPage : Page
         ToggleKillExplorer.IsOn = opts.KillExplorerOnHotSwap;
         TogglePreferFontTools.IsOn = opts.PreferFontToolsInstancer;
         _isInitialized = true;
-        RunVerification();
-        RunDirectWriteProbe();
+        Loaded += async (_, _) => await RefreshAsync();
     }
 
-    private void RunVerification()
+    private bool _refreshing;
+
+    private async Task RefreshAsync(bool notify = false)
     {
-        var report = _verify.RunVerification(AppState.Current.Options.OutputDataRoot);
+        if (_refreshing) return;
+        _refreshing = true;
+        try
+        {
+            var root = AppState.Current.Options.OutputDataRoot;
+            var report = await Task.Run(() => _verify.RunVerification(root));
+            BindReport(report);
+            RunDirectWriteProbe();
+            if (notify) ShowBanner(InfoBarSeverity.Informational, "校验已刷新", VerifySummaryText.Text);
+        }
+        catch (Exception ex) { ShowBanner(InfoBarSeverity.Error, "校验失败", ex.Message); }
+        finally { _refreshing = false; }
+    }
+
+    private void BindReport(SystemVerifyReport report)
+    {
         VerifyListView.ItemsSource = report.Items;
         string cacheText = report.FontCacheServiceStatus switch
         {
@@ -55,11 +71,9 @@ public sealed partial class VerifySettingsPage : Page
         ShowBanner(InfoBarSeverity.Success, "检测完成", "已重新读取各字体当前使用的文件。");
     }
 
-    private void RunVerify_Click(object sender, RoutedEventArgs e)
+    private async void RunVerify_Click(object sender, RoutedEventArgs e)
     {
-        RunVerification();
-        RunDirectWriteProbe();
-        ShowBanner(InfoBarSeverity.Informational, "校验已刷新", VerifySummaryText.Text);
+        await RefreshAsync(notify: true);
     }
 
     private void ExecModeRadios_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -90,7 +104,9 @@ public sealed partial class VerifySettingsPage : Page
             Path.Combine(AclAndCacheService.WindowsFontsDir, "simsun.ttc")
         };
 
-        var locks = await Task.Run(() => _lockInspector.InspectLocks(coreFiles));
+        List<LockingProcessInfo> locks;
+        try { locks = await Task.Run(() => _lockInspector.InspectLocks(coreFiles)); }
+        catch (Exception ex) { ShowBanner(InfoBarSeverity.Error, "检查占用失败", ex.Message); return; }
         if (locks.Count == 0)
         {
             ShowBanner(InfoBarSeverity.Success, "没有发现占用字体的程序",
@@ -127,8 +143,8 @@ public sealed partial class VerifySettingsPage : Page
         try
         {
             var (_, summary) = await Task.Run(() => _acl.ClearSystemFontCache());
-            RunVerification();
             ShowBanner(InfoBarSeverity.Success, "字体缓存已清理", summary);
+            await RefreshAsync();
         }
         catch (Exception ex)
         {

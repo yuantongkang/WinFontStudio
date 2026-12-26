@@ -81,16 +81,14 @@ public sealed partial class RenderingPage : Page
     {
         var preset = RenderingTuningService.CreatePresetCrispMacLike();
         BindSnapshot(preset);
-        _service.Apply(preset);
-        ShowBanner(InfoBarSeverity.Success, "已应用清晰预设", "Gamma 1800 · 对比度 80。");
+        ApplyRender_Click(sender, e);
     }
 
     private void PresetWinDefault_Click(object sender, RoutedEventArgs e)
     {
         var preset = RenderingTuningService.CreatePresetWindowsDefault();
         BindSnapshot(preset);
-        _service.Apply(preset);
-        ShowBanner(InfoBarSeverity.Success, "已恢复 Windows 11 默认", "Gamma 1200 · 对比度 50。");
+        ApplyRender_Click(sender, e);
     }
 
     private void ReloadRender_Click(object sender, RoutedEventArgs e)

@@ -18,21 +18,21 @@ public sealed class FontLockInspectorService
         var existing = filePaths.Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         if (existing.Length == 0) return results;
 
-        string sessionKey = Guid.NewGuid().ToString("N");
+        var sessionKey = new System.Text.StringBuilder(33);
         int res = RmStartSession(out uint handle, 0, sessionKey);
-        if (res != 0) return results;
+        if (res != 0) throw new System.ComponentModel.Win32Exception(res);
 
         try
         {
             res = RmRegisterResources(handle, (uint)existing.Length, existing, 0, null, 0, null);
-            if (res != 0) return results;
+            if (res != 0) throw new System.ComponentModel.Win32Exception(res);
 
             uint pnProcInfoNeeded = 0;
             uint pnProcInfo = 0;
             uint lpdwRebootReasons = 0;
 
             res = RmGetList(handle, out pnProcInfoNeeded, ref pnProcInfo, null, ref lpdwRebootReasons);
-            if (res == 234 /* ERROR_MORE_DATA */ && pnProcInfoNeeded > 0)
+            for (int attempt = 0; attempt < 4 && res == 234 && pnProcInfoNeeded > 0; attempt++)
             {
                 var processInfo = new RM_PROCESS_INFO[pnProcInfoNeeded];
                 pnProcInfo = pnProcInfoNeeded;
@@ -50,6 +50,7 @@ public sealed class FontLockInspectorService
                     }
                 }
             }
+            if (res != 0) throw new System.ComponentModel.Win32Exception(res);
         }
         finally
         {
@@ -93,7 +94,7 @@ public sealed class FontLockInspectorService
     }
 
     [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]
-    private static extern int RmStartSession(out uint pSessionHandle, int dwSessionFlags, string strSessionKey);
+    private static extern int RmStartSession(out uint pSessionHandle, int dwSessionFlags, [Out] System.Text.StringBuilder strSessionKey);
 
     [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]
     private static extern int RmRegisterResources(

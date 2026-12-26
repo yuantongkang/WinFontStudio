@@ -50,29 +50,15 @@ public sealed class RenderingTuningService
         if (!OperatingSystem.IsWindows()) return;
 
         uint flags = WindowsInterop.SPIF_UPDATEINIFILE | WindowsInterop.SPIF_SENDCHANGE;
-        WindowsInterop.SystemParametersInfoW(
-            WindowsInterop.SPI_SETFONTSMOOTHING,
-            settings.FontSmoothingEnabled ? 1u : 0u,
-            IntPtr.Zero,
-            flags);
-
-        WindowsInterop.SystemParametersInfoW(
-            WindowsInterop.SPI_SETFONTSMOOTHINGTYPE,
-            0,
-            new IntPtr(Math.Clamp(settings.FontSmoothingType, 1, 2)),
-            flags);
-
-        WindowsInterop.SystemParametersInfoW(
-            WindowsInterop.SPI_SETFONTSMOOTHINGORIENTATION,
-            0,
-            new IntPtr(Math.Clamp(settings.FontSmoothingOrientation, 0, 1)),
-            flags);
-
-        WindowsInterop.SystemParametersInfoW(
-            WindowsInterop.SPI_SETFONTSMOOTHINGCONTRAST,
-            0,
-            new IntPtr(Math.Clamp(settings.FontSmoothingGamma, 1000, 2200)),
-            flags);
+        void Set(uint action, uint param, int value)
+        {
+            if (!WindowsInterop.SystemParametersInfoW(action, param, new IntPtr(value), flags))
+                throw new InvalidOperationException($"写入渲染参数 0x{action:X} 失败 (Win32={System.Runtime.InteropServices.Marshal.GetLastWin32Error()})。");
+        }
+        Set(WindowsInterop.SPI_SETFONTSMOOTHING, settings.FontSmoothingEnabled ? 1u : 0u, 0);
+        Set(WindowsInterop.SPI_SETFONTSMOOTHINGTYPE, 0, Math.Clamp(settings.FontSmoothingType, 1, 2));
+        Set(WindowsInterop.SPI_SETFONTSMOOTHINGORIENTATION, 0, Math.Clamp(settings.FontSmoothingOrientation, 0, 1));
+        Set(WindowsInterop.SPI_SETFONTSMOOTHINGCONTRAST, 0, Math.Clamp(settings.FontSmoothingGamma, 1000, 2200));
 
         for (int i = 1; i <= 4; i++)
         {

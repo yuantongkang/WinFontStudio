@@ -338,6 +338,7 @@ namespace SevenZip.Compression.LZMA
 								break;
 							throw new DataErrorException();
 						}
+						if (len > outSize64 - nowPos64) throw new DataErrorException();
 						m_OutWindow.CopyBlock(rep0, len);
 						nowPos64 += len;
 					}

@@ -33,15 +33,42 @@ public sealed class FontPackageGenerator
         IProgress<OperationProgress>? progress = null,
         CancellationToken ct = default)
     {
-        Directory.CreateDirectory(outputDirectory);
-        string instancesDir = Path.Combine(outputDirectory, "_instances");
+        ct.ThrowIfCancellationRequested();
+        string instancesDir = Path.Combine(outputDirectory, $"_instances-{Guid.NewGuid():N}");
 
         var enabledTargets = targets.Where(t => t.IsEnabled && !t.IsProtected).ToList();
+        string sanitizedFileName = FontFiles.PrimaryName(primarySource);
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { sanitizedFileName };
+        foreach (var target in enabledTargets)
+        {
+            if (!names.Add(FontFiles.RequireName(target.FileName)))
+                throw new InvalidDataException($"替换包文件名冲突：{target.FileName}");
+            if (!string.IsNullOrWhiteSpace(target.CustomSourceFilePath) && !File.Exists(target.CustomSourceFilePath))
+                throw new FileNotFoundException($"{target.FileName} 指定的字体已不存在。", target.CustomSourceFilePath);
+        }
+        Directory.CreateDirectory(outputDirectory);
+        try
+        {
+            return await BuildAsync(primarySource, additionalWeights, enabledTargets, options, outputDirectory,
+                instancesDir, sanitizedFileName, progress, ct);
+        }
+        finally
+        {
+            try { if (Directory.Exists(instancesDir)) Directory.Delete(instancesDir, true); }
+            catch (IOException) { /* 临时文件仍被外部程序占用。 */ }
+        }
+    }
+
+    private async Task<GeneratedPackageResult> BuildAsync(SourceFontInfo primarySource,
+        IReadOnlyList<SourceFontInfo> additionalWeights, List<FontTargetEntry> enabledTargets, ReplacementOptions options,
+        string outputDirectory, string instancesDir, string sanitizedFileName, IProgress<OperationProgress>? progress, CancellationToken ct)
+    {
         var activeBuildTargets = enabledTargets.Where(t => t.Action != TargetActionKind.RemoveFile).ToList();
         var removeTargets = enabledTargets.Where(t => t.Action == TargetActionKind.RemoveFile).ToList();
 
         // Pool of static weight files (if user loaded HarmonyOS Sans / MiSans / folder of static weights)
-        var staticPool = additionalWeights.Where(w => !w.IsItalic && !w.IsVariableFont).ToList();
+        var staticPool = additionalWeights.Where(w => !w.IsItalic && !w.IsVariableFont &&
+            string.Equals(w.FamilyName, primarySource.FamilyName, StringComparison.OrdinalIgnoreCase)).ToList();
         if (!primarySource.IsVariableFont && !primarySource.IsItalic)
         {
             staticPool.Add(primarySource);
@@ -69,13 +96,20 @@ public sealed class FontPackageGenerator
         }
 
         var weightFontCache = new Dictionary<int, SfntFont>();
+        var sources = new Dictionary<string, SfntFont>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        SfntFont Source(string path)
+        {
+            path = Path.GetFullPath(path);
+            if (!sources.TryGetValue(path, out var font)) sources[path] = font = SfntFont.LoadFromFile(path);
+            return font;
+        }
         bool usedFontTools = false;
 
         async Task<SfntFont> ResolveWeightFontAsync(int weight, string? customSourcePath)
         {
-            if (!string.IsNullOrWhiteSpace(customSourcePath) && File.Exists(customSourcePath))
+            if (!string.IsNullOrWhiteSpace(customSourcePath))
             {
-                return SfntFont.LoadFromFile(customSourcePath);
+                return Source(customSourcePath).Clone();
             }
 
             if (weightFontCache.TryGetValue(weight, out var cached))
@@ -86,8 +120,8 @@ public sealed class FontPackageGenerator
             // 1) Native multi-weight static pool (e.g. HarmonyOS Sans SC / MiSans static weights)
             if (staticPool.Count > 0)
             {
-                var best = staticPool.OrderBy(f => Math.Abs(f.WeightClass - weight)).First();
-                var loaded = SfntFont.LoadFromFile(best.FilePath);
+                var best = staticPool.MinBy(f => Math.Abs(f.WeightClass - weight))!;
+                var loaded = Source(best.FilePath);
                 weightFontCache[weight] = loaded;
                 return loaded.Clone();
             }
@@ -107,7 +141,7 @@ public sealed class FontPackageGenerator
             }
 
             // 3) Pure-C# direct clone fallback
-            var baseFont = SfntFont.LoadFromFile(primarySource.FilePath);
+            var baseFont = Source(primarySource.FilePath);
             weightFontCache[weight] = baseFont;
             return baseFont.Clone();
         }
@@ -140,7 +174,17 @@ public sealed class FontPackageGenerator
             double pct = 30 + (i * 62.0 / Math.Max(1, activeBuildTargets.Count));
             progress?.Report(new OperationProgress(pct, "生成替换字体", $"正在生成 {target.FileName} ({target.DisplayTitle})"));
 
-            string outPath = Path.Combine(outputDirectory, target.FileName);
+            void WriteFace(byte[] bytes, string kind, bool added = false)
+            {
+                SfntFont.Validate(bytes, target.FileName);
+                string path = Path.Combine(outputDirectory, target.FileName);
+                File.WriteAllBytes(path, bytes);
+                generatedFiles.Add(new GeneratedFileRecord
+                {
+                    FileName = target.FileName, Kind = kind, Size = bytes.Length,
+                    Sha256 = BigEndianIO.Sha256Hex(bytes), IsAddedFile = added, RegistryValueName = target.RegistryValueName
+                });
+            }
 
             switch (target.Action)
             {
@@ -149,9 +193,7 @@ public sealed class FontPackageGenerator
                     var spec = target.Faces[0];
                     var sfnt = await ResolveWeightFontAsync(spec.EffectiveInstanceWeight, target.CustomSourceFilePath);
                     sfnt.ApplyFaceSpec(spec, keepVariableTables: false);
-                    sfnt.SaveToFile(outPath);
-                    SfntFont.ValidateFontFile(outPath);
-                    generatedFiles.Add(MakeRecord(target.FileName, "single", outPath, isAdded: false, target.RegistryValueName));
+                    WriteFace(sfnt.ToBytes(), "single");
                     break;
                 }
 
@@ -164,9 +206,7 @@ public sealed class FontPackageGenerator
                         sfnt.ApplyFaceSpec(spec, keepVariableTables: false);
                         faces.Add(sfnt);
                     }
-                    TtcBuilder.BuildToFile(faces, outPath);
-                    SfntFont.ValidateFontFile(outPath);
-                    generatedFiles.Add(MakeRecord(target.FileName, "ttc", outPath, isAdded: false, target.RegistryValueName));
+                    WriteFace(TtcBuilder.Build(faces), "ttc");
                     break;
                 }
 
@@ -174,12 +214,10 @@ public sealed class FontPackageGenerator
                 case TargetActionKind.AddVariable:
                 {
                     var spec = target.Faces[0];
-                    var sfnt = SfntFont.LoadFromFile(target.CustomSourceFilePath ?? primarySource.FilePath);
+                    var sfnt = Source(target.CustomSourceFilePath ?? primarySource.FilePath).Clone();
                     sfnt.ApplyFaceSpec(spec, keepVariableTables: sfnt.IsVariable);
-                    sfnt.SaveToFile(outPath);
-                    SfntFont.ValidateFontFile(outPath);
                     bool isAdded = target.Action == TargetActionKind.AddVariable;
-                    generatedFiles.Add(MakeRecord(target.FileName, "variable", outPath, isAdded, target.RegistryValueName));
+                    WriteFace(sfnt.ToBytes(), "variable", isAdded);
                     if (isAdded && !string.IsNullOrWhiteSpace(target.RegistryValueName))
                     {
                         regAdd[target.RegistryValueName] = target.FileName;
@@ -190,11 +228,18 @@ public sealed class FontPackageGenerator
         }
 
         // Register unmodified primary source font so apps & FontLink can reference it directly
-        string sanitizedFileName = MakeSafeFontFileName(primarySource.FamilyName, Path.GetExtension(primarySource.FilePath));
+        ct.ThrowIfCancellationRequested();
         string primaryOutPath = Path.Combine(outputDirectory, sanitizedFileName);
         File.Copy(primarySource.FilePath, primaryOutPath, overwrite: true);
         string primaryRegName = $"{primarySource.FamilyName} (TrueType)";
-        generatedFiles.Add(MakeRecord(sanitizedFileName, "original-primary", primaryOutPath, isAdded: true, primaryRegName));
+        string hash = BigEndianIO.Sha256FileHex(primaryOutPath);
+        if (primarySource.Sha256.Length > 0 && !string.Equals(primarySource.Sha256, hash, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("源字体在加载后发生变化，请重新选择字体。");
+        generatedFiles.Add(new GeneratedFileRecord
+        {
+            FileName = sanitizedFileName, Kind = "original-primary", Sha256 = hash, Size = new FileInfo(primaryOutPath).Length,
+            IsAddedFile = true, RegistryValueName = primaryRegName
+        });
         regAdd[primaryRegName] = sanitizedFileName;
 
         options.PrimaryFontDisplayName = primarySource.FamilyName;
@@ -205,12 +250,6 @@ public sealed class FontPackageGenerator
             .Where(t => !string.IsNullOrWhiteSpace(t.RegistryValueName))
             .Select(t => t.RegistryValueName!)
             .ToList();
-
-        try
-        {
-            if (Directory.Exists(instancesDir)) Directory.Delete(instancesDir, true);
-        }
-        catch { /* ignore */ }
 
         var result = new GeneratedPackageResult
         {
@@ -229,7 +268,7 @@ public sealed class FontPackageGenerator
         // Also emit a WinRE-Apply.cmd script inside the generated font pack for Advanced Startup / Recovery CMD deployment
         const string winreApply = """
             @echo off
-            setlocal EnableDelayedExpansion
+            setlocal DisableDelayedExpansion
             echo ============================================================
             echo  WinFont Studio - WinRE / Safe Mode Offline Font Apply
             echo ============================================================
@@ -248,9 +287,15 @@ public sealed class FontPackageGenerator
             exit /b 1
             :found
             echo Detected Windows partition: %WIN_DRIVE%\Windows\Fonts
-            xcopy "%SRC%*.ttf" "%WIN_DRIVE%\Windows\Fonts\" /Y /H /R
-            xcopy "%SRC%*.ttc" "%WIN_DRIVE%\Windows\Fonts\" /Y /H /R
-            icacls "%WIN_DRIVE%\Windows\Fonts\*.tt*" /grant "*S-1-5-18:(F)" "*S-1-5-32-544:(F)" "*S-1-5-32-545:(RX)" "*S-1-5-19:(RX)" "*S-1-15-2-1:(RX)" "*S-1-15-2-2:(RX)"
+            set "COPIED="
+            for %%F in ("%SRC%*.ttf" "%SRC%*.ttc" "%SRC%*.otf") do if exist "%%~fF" (
+                xcopy "%%~fF" "%WIN_DRIVE%\Windows\Fonts\" /Y /H /R
+                if errorlevel 1 exit /b 1
+                icacls "%WIN_DRIVE%\Windows\Fonts\%%~nxF" /grant "*S-1-5-18:(F)" "*S-1-5-32-544:(F)" "*S-1-5-32-545:(RX)" "*S-1-5-19:(RX)" "*S-1-15-2-1:(RX)" "*S-1-15-2-2:(RX)"
+                if errorlevel 1 exit /b 1
+                set "COPIED=1"
+            )
+            if not defined COPIED exit /b 1
             del /F /Q "%WIN_DRIVE%\Windows\System32\FNTCACHE.DAT" 2>nul
             del /F /Q "%WIN_DRIVE%\Windows\ServiceProfiles\LocalService\AppData\Local\FontCache\*.*" 2>nul
             echo.
@@ -259,23 +304,13 @@ public sealed class FontPackageGenerator
             """;
         await File.WriteAllTextAsync(
             Path.Combine(outputDirectory, "WinRE-Apply.cmd"),
-            winreApply.Replace("\n", "\r\n"),
+            winreApply.ReplaceLineEndings("\r\n"),
             System.Text.Encoding.ASCII,
             ct);
 
         progress?.Report(new OperationProgress(100, "打包完成", $"已生成 {generatedFiles.Count} 个字体文件（含 {filesToRemove.Count} 个斜体清理项及 WinRE-Apply.cmd）"));
         return result;
     }
-
-    private static GeneratedFileRecord MakeRecord(string fileName, string kind, string fullPath, bool isAdded, string? regValueName) => new()
-    {
-        FileName = fileName,
-        Kind = kind,
-        Sha256 = BigEndianIO.Sha256FileHex(fullPath),
-        Size = new FileInfo(fullPath).Length,
-        IsAddedFile = isAdded,
-        RegistryValueName = regValueName
-    };
 
     public static string MakeSafeFontFileName(string familyName, string ext)
     {

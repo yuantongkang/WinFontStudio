@@ -12,6 +12,22 @@ public sealed record FontToolsProbeResult(bool IsAvailable, string? PythonExecut
 /// </summary>
 public sealed class FontToolsBridge
 {
+    private static async Task<string> RunAsync(Process proc, CancellationToken ct)
+    {
+        var stdout = proc.StandardOutput.ReadToEndAsync();
+        var stderr = proc.StandardError.BaseStream.CopyToAsync(Stream.Null);
+        try { await proc.WaitForExitAsync(ct).ConfigureAwait(false); }
+        catch (OperationCanceledException)
+        {
+            try { proc.Kill(entireProcessTree: true); }
+            catch (InvalidOperationException) { /* 进程已退出。 */ }
+            await proc.WaitForExitAsync().ConfigureAwait(false);
+            throw;
+        }
+        await stderr.ConfigureAwait(false);
+        return (await stdout.ConfigureAwait(false)).Trim();
+    }
+
     public async Task<FontToolsProbeResult> ProbeAsync(CancellationToken ct = default)
     {
         string[] candidates = OperatingSystem.IsWindows()
@@ -20,6 +36,7 @@ public sealed class FontToolsBridge
 
         foreach (string exe in candidates)
         {
+            ct.ThrowIfCancellationRequested();
             try
             {
                 var psi = new ProcessStartInfo
@@ -34,14 +51,15 @@ public sealed class FontToolsBridge
                 using var proc = Process.Start(psi);
                 if (proc == null) continue;
 
-                string stdout = (await proc.StandardOutput.ReadToEndAsync(ct)).Trim();
-                await proc.WaitForExitAsync(ct);
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeout.CancelAfter(TimeSpan.FromSeconds(8));
+                string stdout = await RunAsync(proc, timeout.Token);
                 if (proc.ExitCode == 0 && !string.IsNullOrWhiteSpace(stdout))
                 {
                     return new FontToolsProbeResult(true, exe, stdout);
                 }
             }
-            catch
+            catch (Exception) when (!ct.IsCancellationRequested)
             {
                 // try next candidate
             }
@@ -57,8 +75,7 @@ public sealed class FontToolsBridge
         string outputTtfPath,
         CancellationToken ct = default)
     {
-        if (File.Exists(outputTtfPath) && new FileInfo(outputTtfPath).Length > 0)
-            return outputTtfPath;
+        ct.ThrowIfCancellationRequested();
 
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outputTtfPath))!);
 
@@ -99,7 +116,7 @@ public sealed class FontToolsBridge
             using var proc = Process.Start(psi);
             if (proc == null) return null;
 
-            await proc.WaitForExitAsync(ct);
+            await RunAsync(proc, ct);
             return proc.ExitCode == 0 && File.Exists(outputTtfPath) ? outputTtfPath : null;
         }
         finally

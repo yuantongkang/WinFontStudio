@@ -128,6 +128,12 @@ namespace SevenZip.Compression.RangeCoder
 		public uint Code;
 		// public Buffer.InBuffer Stream = new Buffer.InBuffer(1 << 16);
 		public System.IO.Stream Stream;
+		public byte ReadRequiredByte()
+		{
+			int value = Stream.ReadByte();
+			if (value < 0) throw new System.IO.EndOfStreamException("压缩数据不完整。");
+			return (byte)value;
+		}
 
 		public void Init(System.IO.Stream stream)
 		{
@@ -137,7 +143,7 @@ namespace SevenZip.Compression.RangeCoder
 			Code = 0;
 			Range = 0xFFFFFFFF;
 			for (int i = 0; i < 5; i++)
-				Code = (Code << 8) | (byte)Stream.ReadByte();
+				Code = (Code << 8) | ReadRequiredByte();
 		}
 
 		public void ReleaseStream()
@@ -155,7 +161,7 @@ namespace SevenZip.Compression.RangeCoder
 		{
 			while (Range < kTopValue)
 			{
-				Code = (Code << 8) | (byte)Stream.ReadByte();
+				Code = (Code << 8) | ReadRequiredByte();
 				Range <<= 8;
 			}
 		}
@@ -164,7 +170,7 @@ namespace SevenZip.Compression.RangeCoder
 		{
 			if (Range < kTopValue)
 			{
-				Code = (Code << 8) | (byte)Stream.ReadByte();
+				Code = (Code << 8) | ReadRequiredByte();
 				Range <<= 8;
 			}
 		}
@@ -203,7 +209,7 @@ namespace SevenZip.Compression.RangeCoder
 
 				if (range < kTopValue)
 				{
-					code = (code << 8) | (byte)Stream.ReadByte();
+					code = (code << 8) | ReadRequiredByte();
 					range <<= 8;
 				}
 			}

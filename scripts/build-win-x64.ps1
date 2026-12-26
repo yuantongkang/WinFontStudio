@@ -1,4 +1,4 @@
-param(
+﻿param(
     [ValidateSet('Release', 'Debug')]
     [string]$Configuration = 'Release',
     [ValidateSet('win-x64', 'win-arm64')]
@@ -22,6 +22,7 @@ $platform = if ($Runtime -eq 'win-arm64') { 'ARM64' } else { 'x64' }
 if (-not $SkipTests) {
     Write-Host "[1/4] Running WinFontStudio.Core unit tests..."
     dotnet test $TestProj -c $Configuration
+    if ($LASTEXITCODE -ne 0) { throw '核心测试失败，已停止打包。' }
 }
 
 Write-Host "[2/4] Publishing WinUI 3 App ($Runtime / $Configuration)..."
@@ -40,9 +41,11 @@ dotnet publish $AppProj `
     -p:GenerateAppxPackageOnBuild=false `
     -p:PublishReadyToRun=false `
     -o $PayloadDir
+if ($LASTEXITCODE -ne 0) { throw 'WinUI 发布失败。' }
 
 Write-Host "[3/4] Packing compressed payload..."
 dotnet run --project $PackerProj -c Release -- $PayloadDir $PayloadFile
+if ($LASTEXITCODE -ne 0) { throw '应用资源打包失败。' }
 
 Write-Host "[4/4] Building NativeAOT single-file EXE..."
 dotnet publish $LauncherProj `
@@ -51,6 +54,7 @@ dotnet publish $LauncherProj `
     -p:PublishAot=true `
     -p:PayloadPath=$PayloadFile `
     -o $LauncherDir
+if ($LASTEXITCODE -ne 0) { throw '启动器发布失败。' }
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $finalExe = Join-Path $OutDir 'WinFontStudio.exe'

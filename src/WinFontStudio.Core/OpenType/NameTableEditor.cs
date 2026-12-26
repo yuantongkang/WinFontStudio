@@ -190,6 +190,7 @@ public static class NameTableEditor
             .ThenBy(e => e.NameId)
             .ToList();
 
+        if (sorted.Count > (ushort.MaxValue - 6) / 12) throw new InvalidDataException("字体名称记录过多。");
         ushort count = (ushort)sorted.Count;
         ushort stringOffset = (ushort)(6 + count * 12);
 

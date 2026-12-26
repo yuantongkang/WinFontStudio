@@ -43,7 +43,9 @@ internal static partial class Program
             bool acquired = false;
             try
             {
-                acquired = mutex.WaitOne(TimeSpan.FromSeconds(60));
+                try { acquired = mutex.WaitOne(TimeSpan.FromSeconds(60)); }
+                catch (AbandonedMutexException) { acquired = true; }
+                if (!acquired) throw new TimeoutException("正在解压应用文件，请稍后重试。");
                 if (!File.Exists(readyFlag) || !File.Exists(appExe))
                 {
                     ExtractPayloadAtomically(payloadStream, runtimeDir, readyFlag);
@@ -90,33 +92,17 @@ internal static partial class Program
 
     private static void ExtractPayloadAtomically(Stream payloadStream, string runtimeDir, string readyFlag)
     {
-        string tempDir = $"{runtimeDir}.tmp.{Environment.ProcessId}";
-        if (Directory.Exists(tempDir))
-        {
-            Directory.Delete(tempDir, recursive: true);
-        }
+        string tempDir = $"{runtimeDir}.tmp.{Guid.NewGuid():N}";
         Directory.CreateDirectory(tempDir);
 
         try
         {
             ExtractCompressedPayload(payloadStream, tempDir);
 
-            if (Directory.Exists(runtimeDir))
-            {
-                try { Directory.Delete(runtimeDir, recursive: true); } catch { /* ignore */ }
-            }
-
-            if (!Directory.Exists(runtimeDir))
-            {
-                Directory.Move(tempDir, runtimeDir);
-            }
-            else
-            {
-                CopyDirectoryOverwrite(tempDir, runtimeDir);
-                Directory.Delete(tempDir, recursive: true);
-            }
-
-            File.WriteAllText(readyFlag, DateTimeOffset.UtcNow.ToString("O"));
+            if (!File.Exists(Path.Combine(tempDir, MainExeName))) throw new InvalidDataException("应用归档缺少主程序。");
+            File.WriteAllText(Path.Combine(tempDir, Path.GetFileName(readyFlag)), DateTimeOffset.UtcNow.ToString("O"));
+            if (Directory.Exists(runtimeDir)) Directory.Delete(runtimeDir, recursive: true);
+            Directory.Move(tempDir, runtimeDir);
         }
         catch
         {
@@ -231,22 +217,6 @@ internal static partial class Program
         }
     }
 
-    private static void CopyDirectoryOverwrite(string sourceDir, string destDir)
-    {
-        foreach (string dir in Directory.EnumerateDirectories(sourceDir, "*", SearchOption.AllDirectories))
-        {
-            string rel = Path.GetRelativePath(sourceDir, dir);
-            Directory.CreateDirectory(Path.Combine(destDir, rel));
-        }
-
-        foreach (string file in Directory.EnumerateFiles(sourceDir, "*", SearchOption.AllDirectories))
-        {
-            string rel = Path.GetRelativePath(sourceDir, file);
-            string target = Path.Combine(destDir, rel);
-            File.Copy(file, target, overwrite: true);
-        }
-    }
-
     private static void CleanupOldVersions(string baseRoot, string keepBuildId)
     {
         try
@@ -255,7 +225,8 @@ internal static partial class Program
             {
                 string name = Path.GetFileName(dir);
                 if (!string.Equals(name, keepBuildId, StringComparison.OrdinalIgnoreCase) &&
-                    !name.Contains(".tmp.", StringComparison.OrdinalIgnoreCase))
+                    name.Length == 16 && name.All(char.IsAsciiHexDigit) &&
+                    Directory.GetLastWriteTimeUtc(dir) < DateTime.UtcNow.AddDays(-7))
                 {
                     try { Directory.Delete(dir, recursive: true); } catch { /* in use */ }
                 }

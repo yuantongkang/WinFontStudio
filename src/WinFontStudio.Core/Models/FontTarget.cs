@@ -50,6 +50,7 @@ public sealed record FaceSpec(
 
 public sealed class FontTargetEntry
 {
+    public FontTargetEntry Copy() => (FontTargetEntry)MemberwiseClone();
     public string FileName { get; init; } = string.Empty;
     public string DisplayTitle { get; init; } = string.Empty;
     public string Description { get; init; } = string.Empty;

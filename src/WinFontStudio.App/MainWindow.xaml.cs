@@ -43,7 +43,7 @@ public sealed partial class MainWindow : Window
         catch { /* ignore if unsupported */ }
 
         NavView.SelectedItem = NavView.MenuItems[0];
-        ContentFrame.Navigate(typeof(ReplacePage));
+        NavigateTo("replace");
     }
 
     private void ApplyInitialWindowBounds()
@@ -77,6 +77,8 @@ public sealed partial class MainWindow : Window
 
     public void NavigateTo(string tag)
     {
+        var item = NavView.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(i => i.Tag as string == tag);
+        if (item != null && !ReferenceEquals(NavView.SelectedItem, item)) NavView.SelectedItem = item;
         var pageType = tag switch
         {
             "replace" => typeof(ReplacePage),
@@ -91,6 +93,7 @@ public sealed partial class MainWindow : Window
         if (ContentFrame.CurrentSourcePageType != pageType)
         {
             ContentFrame.Navigate(pageType);
+            ContentFrame.BackStack.Clear();
         }
     }
 
@@ -107,7 +110,16 @@ public sealed partial class MainWindow : Window
         NavView.IsPaneOpen = !NavView.IsPaneOpen;
     }
 
-    private void ThemeToggleButton_Click(object sender, RoutedEventArgs e)
+    private async void NavView_ItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
+    {
+        switch (args.InvokedItemContainer?.Tag as string)
+        {
+            case "theme": ToggleTheme(); break;
+            case "update": await CheckUpdatesAsync(); break;
+        }
+    }
+
+    private void ToggleTheme()
     {
         _themeMode = (_themeMode + 1) % 3;
         RootGrid.RequestedTheme = _themeMode switch
@@ -116,7 +128,7 @@ public sealed partial class MainWindow : Window
             2 => ElementTheme.Dark,
             _ => ElementTheme.Default
         };
-        ThemeLabel.Text = _themeMode switch
+        ThemeToggleButton.Content = _themeMode switch
         {
             1 => "浅色",
             2 => "深色",

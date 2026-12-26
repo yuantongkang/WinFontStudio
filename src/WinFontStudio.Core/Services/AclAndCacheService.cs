@@ -8,8 +8,9 @@ namespace WinFontStudio.Core.Services;
 
 public sealed partial class AclAndCacheService
 {
-    public const string WindowsFontsDir = @"C:\Windows\Fonts";
-    public const string ReferenceFontPath = @"C:\Windows\Fonts\seguisym.ttf";
+    public static readonly string WindowsFontsDir = OperatingSystem.IsWindows()
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Fonts") : @"C:\Windows\Fonts";
+    public static readonly string ReferenceFontPath = Path.Combine(WindowsFontsDir, "seguisym.ttf");
 
     /// <summary>
     /// Security IDs that MUST have ReadAndExecute (or FullControl) on every font file in C:\Windows\Fonts
@@ -248,25 +249,34 @@ public sealed partial class AclAndCacheService
             return (0, "非 Windows 环境，跳过字体缓存清理。");
 
         int deleted = 0;
-        RegistryFontService.RunNative("sc.exe", new[] { "stop", "FontCache" });
-        RegistryFontService.RunNative("sc.exe", new[] { "stop", "FontCache3.0.0.0" });
-        Thread.Sleep(500);
-
-        string fntCacheDat = Path.Combine(Environment.SystemDirectory, "FNTCACHE.DAT");
-        if (TryDeleteFile(fntCacheDat)) deleted++;
-
-        string winDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-        string svcCacheDir = Path.Combine(winDir, @"ServiceProfiles\LocalService\AppData\Local\FontCache");
-        if (Directory.Exists(svcCacheDir))
+        var stopped = new List<string>();
+        var warnings = new List<string>();
+        try
         {
-            foreach (string dat in Directory.EnumerateFiles(svcCacheDir, "*.*", SearchOption.TopDirectoryOnly))
+            foreach (string service in new[] { "FontCache3.0.0.0", "FontCache" })
             {
-                if (TryDeleteFile(dat)) deleted++;
+                var result = RegistryFontService.RunNative("sc.exe", ["stop", service]);
+                if (result.ExitCode == 0) stopped.Add(service);
+                else if (result.ExitCode is not (1060 or 1062)) warnings.Add($"{service} 停止失败（{result.ExitCode}）");
+            }
+            if (stopped.Count > 0) Thread.Sleep(500);
+            if (TryDeleteFile(Path.Combine(Environment.SystemDirectory, "FNTCACHE.DAT"))) deleted++;
+            string winDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+            string svcCacheDir = Path.Combine(winDir, @"ServiceProfiles\LocalService\AppData\Local\FontCache");
+            if (Directory.Exists(svcCacheDir))
+                foreach (string dat in Directory.EnumerateFiles(svcCacheDir, "*.dat"))
+                    if (TryDeleteFile(dat)) deleted++;
+        }
+        finally
+        {
+            stopped.Reverse();
+            foreach (string service in stopped)
+            {
+                var result = RegistryFontService.RunNative("sc.exe", ["start", service]);
+                if (result.ExitCode is not (0 or 1056)) warnings.Add($"{service} 启动失败（{result.ExitCode}）");
             }
         }
-
-        RegistryFontService.RunNative("sc.exe", new[] { "start", "FontCache" });
-        return (deleted, $"已清理 {deleted} 个缓存文件并重启 FontCache 服务。");
+        return (deleted, $"已清理 {deleted} 个缓存文件。" + string.Join("；", warnings));
     }
 
     public string GetFontCacheServiceStatus()

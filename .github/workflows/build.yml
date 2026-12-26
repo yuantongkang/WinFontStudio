@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
   actions: read
 
 jobs:
@@ -56,9 +56,10 @@ jobs:
         id: version
         shell: pwsh
         run: |
-          $ref = "${{ github.ref }}"
+          $ref = $env:GITHUB_REF
           if ($ref -match '^refs/tags/v(.+)$') {
             $version = $Matches[1]
+            if ($version -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$') { throw '请使用有效的发布版本号。' }
           } else {
             $version = '0.1.5'
           }
@@ -144,6 +145,7 @@ jobs:
           $dir = "artifacts/payload-${{ matrix.rid }}"
           $payload = Join-Path (Get-Location) "artifacts/payload-${{ matrix.rid }}.bin"
           dotnet run --project tools/PayloadPacker/PayloadPacker.csproj -c Release -- "$dir" "$payload"
+          if ($LASTEXITCODE -ne 0) { throw '应用资源打包失败。' }
 
       - name: Build NativeAOT Single-File EXE
         shell: pwsh
@@ -157,6 +159,7 @@ jobs:
             -p:Version=${{ steps.version.outputs.version }} `
             -p:PayloadPath="$payload" `
             -o "$outDir"
+          if ($LASTEXITCODE -ne 0) { throw '启动器发布失败。' }
 
           Copy-Item -LiteralPath "$outDir/WinFontStudio.exe" -Destination "artifacts/WinFontStudio-${{ matrix.rid }}.exe" -Force
           Write-Host "Single-file EXE built: artifacts/WinFontStudio-${{ matrix.rid }}.exe"
@@ -229,6 +232,9 @@ jobs:
           if-no-files-found: error
 
   release:
+    permissions:
+      contents: write
+      actions: read
     name: Create GitHub Release
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')

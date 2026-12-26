@@ -34,7 +34,7 @@
 
 ### 方式一：一行命令下载并打开（推荐）
 
-打开 Windows 终端（PowerShell），粘贴下面这行回车，会自动下载适合你电脑的单文件 `WinFontStudio.exe` 到「下载」文件夹并直接启动（不带浏览器下载标记，不需要处理任何锁定提示）：
+打开 Windows 终端（PowerShell），下面的命令会从 GitHub 获取最新正式版 `SHA256SUMS.txt`，依次尝试 `gh-proxy.com`、`ghproxy.net` 和 GitHub 下载对应架构的 `WinFontStudio.exe`。文件校验通过后保存到「下载」文件夹并启动，全部失败会保留已有版本。执行前请确认脚本来源可信。
 
 ```powershell
 irm https://raw.githubusercontent.com/yuantongkang/WinFontStudio/main/scripts/install.ps1 | iex
@@ -47,7 +47,13 @@ irm https://raw.githubusercontent.com/yuantongkang/WinFontStudio/main/scripts/in
 - **`WinFontStudio-win-x64.exe`**：绝大多数 Intel / AMD 电脑（推荐）
 - **`WinFontStudio-win-arm64.exe`**：ARM 处理器 Windows 11 电脑
 
-> 提示：浏览器下载后首次双击可能弹出 Windows 安全提示，点击「更多信息 → 仍要运行」即可。运行一次后系统会自动清除下载标记，之后双击就能直接打开，**不需要**进文件属性手动解除锁定。如果弹窗异常，直接用上面的方式一。代码签名政策见 [Code signing policy](#code-signing-policy)。
+> Windows 可能提示首次下载的程序尚未被识别。请先核对下载来源、版本和 `SHA256SUMS.txt`；如有疑问请停止运行。代码签名政策见 [Code signing policy](#code-signing-policy)。
+
+### 检查更新
+
+在左侧栏底部点击「检查更新」。程序按系统架构检查 GitHub 最新正式版，发现新版本后可选「加速下载」或「GitHub 直连」。加速模式依次尝试 `gh-proxy.com`、`ghproxy.net` 和 GitHub，下载时再次点击可取消。程序只信任 GitHub 官方 API 的 SHA-256 或该版本官方 `SHA256SUMS.txt`，不会从镜像获取校验依据。
+
+校验通过的独立 EXE 会保存到 `%USERPROFILE%\Downloads`。关闭旧版后打开新版即可，不会自动执行或覆盖原程序。更新检查需要能访问 GitHub 的 API 或发布页，公共镜像无法保证在所有网络下都更快。
 
 ### 卸载
 
@@ -61,10 +67,10 @@ irm https://raw.githubusercontent.com/yuantongkang/WinFontStudio/main/scripts/in
    - 在首页「根源替换」里，可以直接点击下载内置的免费可商用字体（**OPPO Sans 4.0**、**华为鸿蒙黑体**、**小米 MiSans**、**思源黑体**、**霞鹜文楷**）；
    - 也可以直接把本地的 `.ttf / .otf / .ttc / .zip` 字体文件或字体文件夹拖进来。
 3. **确认方案并点击「备份并替换」**
-   - 首次替换会自动备份你电脑的原版微软字体并锁定保存，放心操作；
+   - 首次替换会保存当前系统字体作为基线。若之前已经换过字体，这份备份会保留当时的状态。建议先将基线导出到其他磁盘，只还原自己信任的备份；
    - 想精细控制哪些字体要换、哪些保留，可以在左侧「系统字体清单」里按需勾选（系统图标和 Emoji 字体已自动锁定保护，不用担心图标变方块）。
 4. **重启电脑，全系统生效**
-   - 替换准备完成后按提示重启一次电脑，重新进入桌面后，系统设置、开始菜单、文件资源管理器、右键菜单及各类软件就会全部换成新字体。
+   - 替换准备完成后按提示重启，在“验证与高级工具”检查文件校验和 DirectWrite 命中情况。自带字体的应用可能不受影响。
    - **想改回原版？** 打开左侧「备份与还原」，点「还原到原版字体」并重启即可恢复。
 
 ## Windows 11 换系统字体，后台到底要经历哪些步骤？（原理解析）
@@ -72,7 +78,7 @@ irm https://raw.githubusercontent.com/yuantongkang/WinFontStudio/main/scripts/in
 在 Windows 11 里，**不能**简单把新字体改个文件名直接覆盖进 `C:\Windows\Fonts`，否则轻则不生效、图标变方块，重则导致无法开机。一套安全完整的系统字体替换，底层需要依次完成以下 6 个步骤（WinFont Studio 已全部自动处理）：
 
 1. **先备份原厂字库和字体注册表**
-   - 替换前先把 `C:\Windows\Fonts` 里的原版字体备份下来并记录 SHA-256 校验值，同时导出 5 组与字体相关的注册表项（`Fonts`、`FontLink`、`FontSubstitutes`、`WindowMetrics`、`FontAssoc`）。
+   - 替换前备份系统字体、`Fonts`、`FontLink`、`FontSubstitutes`、`WindowMetrics` 和已存在的 `Avalon.Graphics` 分支。新备份会记录字体和注册表文件的 SHA-256。`FontAssoc` 用于读取开机所需字体信息。
    - 首次修改会锁定一份「出厂基线」，后续每次替换还会生成独立快照和应急恢复脚本（`WinRE-Restore.cmd`），哪怕系统进不去桌面，也能在 Windows 高级启动的命令行里一键恢复。
 
 2. **修改字体文件「内部名称」并封装成 Windows 识别的格式**
@@ -90,7 +96,8 @@ irm https://raw.githubusercontent.com/yuantongkang/WinFontStudio/main/scripts/in
    - 开机阶段，字体渲染进程（`fontdrvhost`）和字体缓存服务（`FontCache`）运行在受限系统账号下，如果新字体缺少它们的读取权限，就会开机加载失败。
    - 因此在替换前，工具会自动为每个待部署字体写入并核验全部 6 组开机必需权限：`SYSTEM`、`Administrators`、`Users`、`LOCAL SERVICE`、`ALL APPLICATION PACKAGES`（`S-1-15-2-1`）和 `ALL RESTRICTED APPLICATION PACKAGES`（`S-1-15-2-2`）。
 
-5. **绕过文件占用，在系统重启前完成原子替换**
+5. **按文件安排下次启动时替换**
+   - 进入注册表写入阶段后不能再取消。Windows 会逐项登记文件移动，整批操作没有统一回滚保证。若中途失败，请保留备份和暂存目录，核对待重启项目，避免连续提交多批替换。
    - 电脑正常运行时，系统字体正被桌面和各种软件锁住，无法直接覆盖。
    - 标准做法是调用 Windows API `MoveFileExW(..., MOVEFILE_DELAY_UNTIL_REBOOT)`，把「暂存新字体 → `C:\Windows\Fonts\目标字体`」登记到注册表 `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\PendingFileRenameOperations`。
    - 同时同步更新 `Fonts`、`FontLink`、`FontSubstitutes`、`WindowMetrics` 注册表，清理多余原生斜体，并清空旧的 `FontCache` 字体缓存。下次重启时，Windows 会话管理器（`SMSS`）会在桌面和字库加载之前，自动把新字体安全替换到位。
@@ -116,7 +123,7 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 
 ### Privacy
 
-本程序不会向其他联网系统传输任何信息，除非用户明确请求或操作。程序没有遥测、统计或自动检查更新；只有在你主动点击下载字体时，才会访问内置字体的官方地址或你填写的字体 URL。内置字体由 OPPO、华为、小米、Google / Adobe、LXGW 等第三方提供，下载时适用对应网站的服务条款与隐私政策。
+程序没有遥测、统计或后台自动检查更新。点击检查更新时访问 GitHub；选择加速下载时，第三方镜像会收到公开的发布文件地址和普通网络请求信息。下载字体时访问内置字体的官方地址或你填写的字体 URL。第三方服务适用各自的服务条款与隐私政策。
 
 This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
 

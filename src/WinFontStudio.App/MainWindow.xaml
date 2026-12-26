@@ -27,19 +27,6 @@
             <TitleBar.IconSource>
                 <FontIconSource Glyph="&#xE8D2;" />
             </TitleBar.IconSource>
-            <TitleBar.RightHeader>
-                <Button
-                    x:Name="ThemeToggleButton"
-                    Background="Transparent"
-                    BorderThickness="0"
-                    ToolTipService.ToolTip="切换主题"
-                    Click="ThemeToggleButton_Click">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon x:Name="ThemeIcon" Glyph="&#xE793;" FontSize="14" />
-                        <TextBlock x:Name="ThemeLabel" Text="跟随系统" FontSize="12" VerticalAlignment="Center" />
-                    </StackPanel>
-                </Button>
-            </TitleBar.RightHeader>
         </TitleBar>
 
         <!-- Fluent NavigationView -->
@@ -51,6 +38,7 @@
             IsPaneToggleButtonVisible="False"
             IsSettingsVisible="False"
             OpenPaneLength="236"
+            ItemInvoked="NavView_ItemInvoked"
             SelectionChanged="NavView_SelectionChanged">
 
             <NavigationView.MenuItems>
@@ -82,6 +70,16 @@
             </NavigationView.MenuItems>
 
             <NavigationView.FooterMenuItems>
+                <NavigationViewItem x:Name="ThemeToggleButton" Content="跟随系统" Tag="theme" SelectsOnInvoked="False" ToolTipService.ToolTip="切换主题">
+                    <NavigationViewItem.Icon>
+                        <FontIcon x:Name="ThemeIcon" Glyph="&#xE793;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="UpdateItem" Content="检查更新" Tag="update" SelectsOnInvoked="False" ToolTipService.ToolTip="检查 GitHub 正式版更新">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE895;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
                 <NavigationViewItem Content="验证与高级工具" Tag="verify" ToolTipService.ToolTip="查看替换结果与系统维护工具">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE9D9;" />

@@ -15,6 +15,7 @@ public enum ExecutionMode
 
 public sealed class ReplacementOptions
 {
+    public ReplacementOptions Copy() => (ReplacementOptions)MemberwiseClone();
     public ReplacementPreset Preset { get; set; } = ReplacementPreset.AggressiveFull;
     public ExecutionMode ExecutionMode { get; set; } = ExecutionMode.BootAtomicMoveFileEx;
     public bool IncludeMonospace { get; set; } = false;
@@ -25,7 +26,7 @@ public sealed class ReplacementOptions
     public bool ClearFontCache { get; set; } = true;
     public bool PreferFontToolsInstancer { get; set; } = true;
     public bool KillExplorerOnHotSwap { get; set; } = false;
-    public string OutputDataRoot { get; set; } = @"C:\ProgramData\WinFontStudio";
+    public string OutputDataRoot { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "WinFontStudio");
     public string PrimaryFontDisplayName { get; set; } = string.Empty;
     public string PrimaryFontInstalledFileName { get; set; } = "CustomPrimary.ttf";
 }
@@ -101,6 +102,7 @@ public sealed class BackupManifest
     public List<string> RemovedRegistryValues { get; set; } = new();
     public Dictionary<string, string> AddedRegistryValues { get; set; } = new();
     public List<string> RegistryBackupFiles { get; set; } = new();
+    public Dictionary<string, string> RegistryHashes { get; set; } = new();
     public string? Note { get; set; }
 }
 
@@ -108,7 +110,10 @@ public sealed record OperationProgress(
     double Percent,
     string Stage,
     string Message,
-    bool IsError = false);
+    bool IsError = false)
+{
+    public bool CanCancel { get; init; } = true;
+}
 
 public sealed class VerifyItemResult
 {

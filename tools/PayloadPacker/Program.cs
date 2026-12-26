@@ -52,6 +52,11 @@ internal static class Program
         "App.xbf",
         "MainWindow.xbf",
         "Pages/ReplacePage.xbf",
+        "Pages/TargetsPage.xbf",
+        "Pages/MetricsPage.xbf",
+        "Pages/RenderingPage.xbf",
+        "Pages/BackupPage.xbf",
+        "Pages/VerifySettingsPage.xbf",
         "Assets/WinFontStudio.ico",
     };
 
@@ -67,7 +72,14 @@ internal static class Program
                 return 1;
             }
 
-            Run(Path.GetFullPath(args[0]), Path.GetFullPath(args[1]));
+            string output = Path.GetFullPath(args[1]);
+            string temporary = $"{output}.{Guid.NewGuid():N}.tmp";
+            try
+            {
+                Run(Path.GetFullPath(args[0]), temporary);
+                File.Move(temporary, output, overwrite: true);
+            }
+            finally { if (File.Exists(temporary)) File.Delete(temporary); }
             return 0;
         }
         catch (Exception ex)
@@ -84,7 +96,6 @@ internal static class Program
             throw new DirectoryNotFoundException($"Publish directory not found: {inputDir}");
         }
 
-        PruneUnusedFiles(inputDir);
         VerifyRequiredFiles(inputDir);
 
         string? outputDir = Path.GetDirectoryName(outputPath);
@@ -157,7 +168,7 @@ internal static class Program
             };
             object[] properties =
             {
-                DictionarySize,
+                Math.Min(DictionarySize, Math.Max(4096, blob.Length)),
                 2,
                 3,
                 0,
@@ -180,49 +191,18 @@ internal static class Program
             $"Payload packed: {outputPath} ({compressedLength / 1048576.0:F2} MiB, raw {blob.Length / 1048576.0:F2} MiB, files {placed.Count})");
     }
 
-    private static void PruneUnusedFiles(string inputDir)
+    private static bool ShouldExclude(string relative)
     {
-        int removedCount = 0;
-        long removedBytes = 0;
-
-        foreach (string directory in Directory.GetDirectories(inputDir))
-        {
-            string name = Path.GetFileName(directory);
-            if (LocaleDirectoryRegex.IsMatch(name) && !KeptLocaleDirectories.Contains(name))
-            {
-                removedCount += CountFiles(directory);
-                removedBytes += SumBytes(directory);
-                Directory.Delete(directory, recursive: true);
-            }
-        }
-
-        foreach (string file in Directory.EnumerateFiles(inputDir, "*", SearchOption.AllDirectories))
-        {
-            string name = Path.GetFileName(file);
-            string relative = Path.GetRelativePath(inputDir, file).Replace('\\', '/');
-
-            bool shouldRemove =
-                ExcludedFileNames.Contains(name) ||
-                name.StartsWith("mscordaccore_", StringComparison.OrdinalIgnoreCase) ||
-                name.EndsWith(".winmd", StringComparison.OrdinalIgnoreCase) ||
-                name.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase) ||
-                relative.Equals("Microsoft.UI.Xaml/Assets/map.html", StringComparison.OrdinalIgnoreCase);
-
-            if (!shouldRemove) continue;
-
-            removedCount++;
-            removedBytes += new FileInfo(file).Length;
-            File.Delete(file);
-        }
-
-        Console.WriteLine($"Pruned {removedCount} unused files ({removedBytes / 1048576.0:F2} MiB raw)");
+        int slash = relative.IndexOf('/');
+        if (slash > 0 && LocaleDirectoryRegex.IsMatch(relative[..slash]) && !KeptLocaleDirectories.Contains(relative[..slash]))
+            return true;
+        string name = Path.GetFileName(relative);
+        return ExcludedFileNames.Contains(name) ||
+            name.StartsWith("mscordaccore_", StringComparison.OrdinalIgnoreCase) ||
+            name.EndsWith(".winmd", StringComparison.OrdinalIgnoreCase) ||
+            name.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase) ||
+            relative.Equals("Microsoft.UI.Xaml/Assets/map.html", StringComparison.OrdinalIgnoreCase);
     }
-
-    private static int CountFiles(string directory)
-        => Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories).Count();
-
-    private static long SumBytes(string directory)
-        => Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
 
     private static void VerifyRequiredFiles(string inputDir)
     {
@@ -247,6 +227,7 @@ internal static class Program
         foreach (string file in Directory.EnumerateFiles(inputDir, "*", SearchOption.AllDirectories))
         {
             string relative = Path.GetRelativePath(inputDir, file).Replace('\\', '/');
+            if (ShouldExclude(relative)) continue;
             long length = new FileInfo(file).Length;
             if (length > int.MaxValue)
             {
