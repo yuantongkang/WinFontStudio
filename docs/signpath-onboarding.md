@@ -4,13 +4,20 @@
 
 ## 1. 申请与开通（维护者操作）
 
-1. 访问 https://signpath.org/apply 提交开源项目申请：
-   - Project: `WinFontStudio`
-   - Repository: `https://github.com/yuantongkang/WinFontStudio`
-   - License: `MIT`
-   - Maintainer: `yuantongkang`
-   - Description: `Windows 11 system font replacement, UI font tuning and backup/restore tool.`
-   - 说明 README 已包含 `Code signing policy` 和隐私说明。
+1. 访问 https://signpath.org/apply 提交开源项目申请（个人姓名 / 邮箱 / 同意条款需由维护者本人填写）：
+   - Project Name: `WinFontStudio`
+   - Repository URL: `https://github.com/yuantongkang/WinFontStudio`
+   - Homepage URL: `https://github.com/yuantongkang/WinFontStudio`
+   - Download URL: `https://github.com/yuantongkang/WinFontStudio/releases/latest`
+   - Privacy Policy URL: `https://github.com/yuantongkang/WinFontStudio#privacy`
+   - Tagline: `Windows 11 system font replacement and display tuning tool`
+   - Category: `Developer Tools` / `Utilities`（以表单选项为准）
+   - Description: `Open-source Windows 11 tool to replace system fonts with user-selected fonts, adjust UI fonts, tune ClearType/DirectWrite rendering, and safely back up/restore original fonts. Built with C#/.NET 10 and WinUI 3. MIT licensed, no telemetry, single-file portable exe distributed via GitHub Releases.`
+   - Reputation: 如实填写现有 GitHub 发布版本（v0.1.0–v0.1.4）、V2EX 分享帖 `https://www.v2ex.com/t/1267737` 等；新项目通过率不保证。
+   - Maintainer Type: `Individual`
+   - Build System: `GitHub Actions`
+   - 维护者需确保 GitHub 与 SignPath 账号均已开启 MFA。
+   - README 已包含 `Code signing policy` 标题、维护者角色和隐私说明，以及卸载说明。
 2. 安装 SignPath GitHub App（https://github.com/apps/signpath）并授权访问 `yuantongkang/WinFontStudio`。
 3. 通过后，在 SignPath.io 创建项目并配置：
    - Signing policy：例如 `release-signing`（开启手动批准；开源项目每次签名请求需要批准）。

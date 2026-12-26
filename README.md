@@ -49,6 +49,10 @@ irm https://raw.githubusercontent.com/yuantongkang/WinFontStudio/main/scripts/in
 
 > 提示：浏览器下载后首次双击可能弹出 Windows 安全提示，点击「更多信息 → 仍要运行」即可；如果弹窗异常，直接用上面的方式一，或右键文件「属性 → 勾选解除锁定」即可打开。代码签名政策见 [Code signing policy](#code-signing-policy)。
 
+### 卸载
+
+本工具是绿色单文件，没有安装程序。需要移除时，先在软件「备份与还原」中还原原版字体，再删除 `WinFontStudio.exe` 和 `%LOCALAPPDATA%\WinFontStudio` 目录即可。
+
 ## 替换系统字体步骤（4 步搞定）
 
 1. **打开软件并允许管理员权限**
