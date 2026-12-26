@@ -10,7 +10,7 @@
 
 ## 界面预览
 
-以下截图均来自 Windows 11 实机运行（已应用 OPPO Sans 4.0 全系统替换效果）：
+以下六张截图来自 Windows 11 上运行的 **WinFont Studio v0.1.6**，系统字体已替换为 OPPO Sans 4.0。左侧栏底部可以切换主题和[检查更新](#检查更新)。
 
 ### 1. 替换系统字体（内置字体下载或本地导入）
 ![替换系统字体](docs/screenshots/01-replace.png)
@@ -24,8 +24,8 @@
 ### 4. 字体渲染与平滑（调整 ClearType、Gamma 与对比度）
 ![字体渲染与平滑](docs/screenshots/04-rendering.png)
 
-### 5. 备份与还原（原版字体备份与历史快照）
-![备份与还原](docs/screenshots/05-backup.png)
+### 5. 备份与还原（校验原版备份、管理快照与增量还原）
+![备份与还原页面，原版备份的 63 个字体文件全部通过校验，另有 5 组注册表备份](docs/screenshots/05-backup.png)
 
 ### 6. 验证与高级工具（替换效果预览、文件校验与维护工具）
 ![验证与高级工具](docs/screenshots/06-verify.png)
@@ -54,6 +54,8 @@ irm https://raw.githubusercontent.com/yuantongkang/WinFontStudio/main/scripts/in
 在左侧栏底部点击「检查更新」。程序按系统架构检查 GitHub 最新正式版，发现新版本后可选「加速下载」或「GitHub 直连」。加速模式依次尝试 `gh-proxy.com`、`ghproxy.net` 和 GitHub，下载时再次点击可取消。程序只信任 GitHub 官方 API 的 SHA-256 或该版本官方 `SHA256SUMS.txt`，不会从镜像获取校验依据。
 
 校验通过的独立 EXE 会保存到 `%USERPROFILE%\Downloads`。关闭旧版后打开新版即可，不会自动执行或覆盖原程序。更新检查需要能访问 GitHub 的 API 或发布页，公共镜像无法保证在所有网络下都更快。
+
+![WinFont Studio v0.1.5 检测到 v0.1.6，可选择加速下载、GitHub 直连或稍后更新](docs/screenshots/07-update.png)
 
 ### 卸载
 
