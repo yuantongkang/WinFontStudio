@@ -32,9 +32,9 @@
 
 ## 下载
 
-### 方式一：一行命令下载并打开（推荐，免去手动「解除锁定」）
+### 方式一：一行命令下载并打开（推荐）
 
-打开 Windows 终端（PowerShell），粘贴下面这行回车，会自动下载适合你电脑的单文件 `WinFontStudio.exe` 到「下载」文件夹并启动：
+打开 Windows 终端（PowerShell），粘贴下面这行回车，会自动下载适合你电脑的单文件 `WinFontStudio.exe` 到「下载」文件夹并直接启动（不带浏览器下载标记，不需要处理任何锁定提示）：
 
 ```powershell
 irm https://raw.githubusercontent.com/yuantongkang/WinFontStudio/main/scripts/install.ps1 | iex
@@ -47,7 +47,7 @@ irm https://raw.githubusercontent.com/yuantongkang/WinFontStudio/main/scripts/in
 - **`WinFontStudio-win-x64.exe`**：绝大多数 Intel / AMD 电脑（推荐）
 - **`WinFontStudio-win-arm64.exe`**：ARM 处理器 Windows 11 电脑
 
-> 提示：浏览器下载后首次双击可能弹出 Windows 安全提示，点击「更多信息 → 仍要运行」即可；如果弹窗异常，直接用上面的方式一，或右键文件「属性 → 勾选解除锁定」即可打开。代码签名政策见 [Code signing policy](#code-signing-policy)。
+> 提示：浏览器下载后首次双击可能弹出 Windows 安全提示，点击「更多信息 → 仍要运行」即可。运行一次后系统会自动清除下载标记，之后双击就能直接打开，**不需要**进文件属性手动解除锁定。如果弹窗异常，直接用上面的方式一。代码签名政策见 [Code signing policy](#code-signing-policy)。
 
 ### 卸载
 
