@@ -207,10 +207,12 @@ public sealed class RegistryFontService
         return names;
     }
 
+    public bool HasPendingFontMoves() => PendingFontMoves().Count != 0;
+
     internal void EnsureNoPendingFontMoves()
     {
-        if (PendingFontMoves().Count != 0)
-            throw new InvalidOperationException("已有系统字体变更等待生效，请重启并核验后再操作。");
+        if (HasPendingFontMoves())
+            throw new InvalidOperationException("有字体文件等待重启。请先重启电脑，在“验证与高级工具”里重新核验。");
     }
 
     internal static (int ExitCode, string Output) RunNative(string exe, IEnumerable<string> args)

@@ -56,12 +56,9 @@ internal sealed record RestorePlan(List<RestoreSource> Targets, List<RestoreSour
             if (File.Exists(path) && owned[name].Contains(BigEndianIO.Sha256FileHex(path))) removed.Add(name);
         }
 
-        var changed = new List<RestoreSource>();
-        foreach (var target in targets.Values)
-        {
-            ct.ThrowIfCancellationRequested();
-            if (IncrementalBackup.NeedsRestore(target.Record, liveDirectory)) changed.Add(target);
-        }
-        return new(targets.Values.ToList(), changed, removed);
+        var ordered = targets.Values.ToList();
+        var changed = new bool[ordered.Count];
+        FontFiles.Process(ordered.Count, ct, i => changed[i] = IncrementalBackup.NeedsRestore(ordered[i].Record, liveDirectory));
+        return new(ordered, ordered.Where((_, i) => changed[i]).ToList(), removed);
     }
 }

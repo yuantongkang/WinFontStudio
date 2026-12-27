@@ -4,15 +4,15 @@ namespace WinFontStudio.Core.OpenType;
 
 public static class FontInspector
 {
-    public static SourceFontInfo InspectFile(string path)
+    public static SourceFontInfo InspectFile(string path) => InspectFile(path, computeHash: true);
+
+    internal static SourceFontInfo InspectFile(string path, bool computeHash)
     {
         if (!File.Exists(path))
             throw new FileNotFoundException("找不到字体文件。", path);
 
-        byte[] data = File.ReadAllBytes(path);
-        bool isCollection = data.Length >= 12 && BigEndianIO.ReadTag(data, 0) == "ttcf";
-        int faceCount = SfntFont.FaceCount(data);
-
+        using var file = File.OpenRead(path);
+        var data = new SfntFont.Reader(file);
         var font = SfntFont.ReadFace(data, 0, static tag => tag is "name" or "head" or "OS/2" or "cmap" or "fvar");
         var names = font.Tables.TryGetValue("name", out var nameBytes)
             ? NameTableEditor.Parse(nameBytes)
@@ -52,8 +52,8 @@ public static class FontInspector
         return new SourceFontInfo
         {
             FilePath = path,
-            FileSizeBytes = data.LongLength,
-            Sha256 = BigEndianIO.Sha256Hex(data),
+            FileSizeBytes = data.Length,
+            Sha256 = computeHash ? BigEndianIO.HashOpenFile(file) : string.Empty,
             FamilyName = family,
             SubfamilyName = subfamily,
             FullName = fullName,
@@ -63,8 +63,8 @@ public static class FontInspector
             WeightClass = weightClass,
             IsItalic = isItalic,
             IsVariableFont = axes.Count > 0,
-            IsCollection = isCollection,
-            FaceCount = faceCount,
+            IsCollection = data.IsCollection,
+            FaceCount = data.FaceCount,
             UnitsPerEm = upm,
             Axes = axes,
             Coverage = coverage
@@ -96,6 +96,17 @@ public static class FontInspector
         }
 
         return result;
+    }
+
+    private static readonly char[] Simplified = "系统字体设置文件管理简体中文".Order().ToArray();
+    private static readonly char[] Traditional = "系統字體設定檔案繁體中文臺灣".Order().ToArray();
+    private const string BasicLatin = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
+    // Valid cmap groups are sorted and disjoint. Count each run once and advance through
+    // sorted sample characters. A missing character can never occur in a later run.
+    private static void CountSample(ReadOnlySpan<char> sample, ref int index, int start, int end)
+    {
+        while (index < sample.Length && sample[index] >= start && sample[index] <= end) index++;
     }
 
     private static FontCoverageInfo AnalyzeCmap(SfntFont font)
@@ -135,17 +146,20 @@ public static class FontInspector
             }
         }
 
-        var codepoints = new System.Collections.BitArray(chosenFormat == 12 ? 0x110000 : 65536);
         int total = 0, cjkUnified = 0, cjkExtA = 0, latin = 0, punct = 0;
-        void Add(int cp)
+        int simplified = 0, traditional = 0, basic = 0;
+        void AddRange(int start, int end)
         {
-            if (codepoints[cp]) return;
-            codepoints[cp] = true;
-            total++;
-            if (cp >= 0x4E00 && cp <= 0x9FFF) cjkUnified++;
-            else if (cp >= 0x3400 && cp <= 0x4DBF) cjkExtA++;
-            else if (cp < 0x0250) latin++;
-            else if ((cp >= 0x3000 && cp <= 0x303F) || (cp >= 0xFF00 && cp <= 0xFFEF)) punct++;
+            if (start > end) return;
+            int Overlap(int low, int high) => Math.Max(0, Math.Min(end, high) - Math.Max(start, low) + 1);
+            total += end - start + 1;
+            cjkUnified += Overlap(0x4E00, 0x9FFF);
+            cjkExtA += Overlap(0x3400, 0x4DBF);
+            latin += Overlap(0, 0x024F);
+            punct += Overlap(0x3000, 0x303F) + Overlap(0xFF00, 0xFFEF);
+            CountSample(Simplified, ref simplified, start, end);
+            CountSample(Traditional, ref traditional, start, end);
+            CountSample(BasicLatin, ref basic, start, end);
         }
         if (chosenOffset >= 0)
         {
@@ -166,7 +180,7 @@ public static class FontInspector
                         throw new InvalidDataException("cmap 分组范围无效。");
                     previousEnd = end;
                     if (BigEndianIO.ReadUInt32(cmap, gOff + 8) == 0) start++; // .notdef
-                    for (uint cp = start; cp <= end; cp++) Add((int)cp);
+                    AddRange((int)start, (int)end);
                 }
             }
             else if (chosenFormat == 4 && chosenOffset + 14 <= cmap.Length)
@@ -196,21 +210,26 @@ public static class FontInspector
                         (long)glyphStart + (end - start + 1) * 2 > chosenOffset + length))
                         throw new InvalidDataException("cmap 字形索引超出子表范围。");
 
+                    if (rangeOffset == 0)
+                    {
+                        int missing = (-delta) & 0xFFFF;
+                        AddRange(start, Math.Min(end, missing - 1));
+                        AddRange(Math.Max(start, missing + 1), end);
+                        continue;
+                    }
+
+                    int run = start;
                     for (int cp = start; cp <= end; cp++)
                     {
-                        int glyph = cp;
-                        if (rangeOffset != 0)
-                        {
-                            glyph = BigEndianIO.ReadUInt16(cmap, glyphStart + (cp - start) * 2);
-                            if (glyph == 0) continue;
-                        }
-                        if (((glyph + delta) & 0xFFFF) != 0) Add(cp);
+                        int glyph = BigEndianIO.ReadUInt16(cmap, glyphStart + (cp - start) * 2);
+                        if (glyph != 0 && ((glyph + delta) & 0xFFFF) != 0) continue;
+                        AddRange(run, cp - 1);
+                        run = cp + 1;
                     }
+                    AddRange(run, end);
                 }
             }
         }
-
-        bool HasAll(string sample) => sample.All(ch => codepoints[ch]);
 
         return new FontCoverageInfo(
             TotalCodepoints: total,
@@ -218,8 +237,8 @@ public static class FontInspector
             CjkExtACount: cjkExtA,
             LatinCount: latin,
             PunctuationCount: punct,
-            SupportsSimplifiedChinese: HasAll("系统字体设置文件管理简体中文"),
-            SupportsTraditionalChinese: HasAll("系統字體設定檔案繁體中文臺灣"),
-            SupportsBasicLatinAndDigits: HasAll("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"));
+            SupportsSimplifiedChinese: simplified == Simplified.Length,
+            SupportsTraditionalChinese: traditional == Traditional.Length,
+            SupportsBasicLatinAndDigits: basic == BasicLatin.Length);
     }
 }

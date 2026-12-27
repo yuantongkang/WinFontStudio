@@ -75,7 +75,7 @@ public sealed class DeploymentEngine
         progress?.Report(new(62, "创建快照", "正在保存替换前的字体和注册表…"));
         var snapshot = await _backup.CreatePreDeploySnapshotAsync(root, primarySource, settings.Preset.ToString(),
             package.GeneratedFiles.Select(g => g.FileName), package.FilesToRemove, new StageProgress(progress, 62, 12), ct);
-        var plan = DeploymentPlan.Create(package, snapshot, _backup.ListBackups(root));
+        var plan = DeploymentPlan.Create(package, snapshot, _backup.EnumerateBackups(root, ct));
         string holding = Path.Combine(snapshot.BackupDirectory, "removed-live");
         if (plan.Remove.Count > 0) Directory.CreateDirectory(holding);
         progress?.Report(new(75, "准备文件", $"需写入 {plan.Install.Count} 个字体，跳过 {plan.Skipped} 个相同文件。"));
@@ -125,16 +125,16 @@ public sealed class DeploymentEngine
         var (bootFile, bootFamily) = _registry.ReadKernelFontAssoc();
         if (bootFile != null && package.FilesToRemove.Contains(bootFile, StringComparer.OrdinalIgnoreCase))
             throw new InvalidOperationException($"不能移除系统启动字体 {bootFile}。");
-        foreach (var file in package.GeneratedFiles)
+        FontFiles.Process(package.GeneratedFiles.Count, ct, i =>
         {
-            ct.ThrowIfCancellationRequested();
+            var file = package.GeneratedFiles[i];
             string path = Path.Combine(package.OutputDirectory, file.FileName);
             if (file.Kind == "original-primary") SfntFont.ValidateFontFile(path);
             if (!IncrementalBackup.Matches(path, file.Sha256)) throw new InvalidDataException($"暂存字体已变化：{file.FileName}");
             if (string.Equals(file.FileName, bootFile, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(bootFamily)
                 && !SfntFont.ContainsWindowsFamilyName(path, bootFamily))
                 throw new InvalidOperationException($"{file.FileName} 缺少系统启动所需的字体族「{bootFamily}」。");
-        }
+        });
     }
 
     private int ApplySettings(GeneratedPackageResult package, BackupManifest snapshot, ReplacementOptions options)

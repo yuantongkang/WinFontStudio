@@ -19,7 +19,7 @@ public sealed record BackupIntegrityReport(
 
 /// <summary>
 /// Full-featured backup and rollback manager:
-/// - Automatically captures a locked "Golden Baseline" of original Microsoft system fonts on first deployment.
+/// - Captures the current, unprotected catalog files on first backup.
 /// - Creates timestamped snapshots before every deployment (fonts + SHA-256 + 5 registry .reg exports + EmergencyRestore.ps1).
 /// - Supports one-click rollback to Golden Baseline or any snapshot, ZIP export/import, and integrity verification.
 /// </summary>
@@ -38,7 +38,7 @@ public sealed class BackupRestoreService
     }
 
     /// <summary>
-    /// Creates a protected Golden Baseline backup of all untouched Microsoft system fonts in the catalog
+    /// Creates a protected snapshot of the current system fonts in the catalog
     /// plus registry branches. Never overwritten once created!
     /// </summary>
     public async Task<BackupManifest> EnsureGoldenBaselineAsync(
@@ -64,7 +64,7 @@ public sealed class BackupRestoreService
                 throw new InvalidDataException("首次备份的清单无效，已停止操作。");
             existing.BackupDirectory = baselineDir;
             progress?.Report(new(5, "校验首次备份", "正在核对字体文件和注册表…"));
-            RequireHealthy(existing);
+            RequireHealthy(existing, ct);
             return existing;
         }
 
@@ -141,19 +141,8 @@ public sealed class BackupRestoreService
         var allNames = filesToBackup.Concat(removedSet).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
         var storage = new IncrementalBackup(isGoldenBaseline ? [] : ListBackups(dataRoot));
-        var records = new List<BackupFileRecord>();
-        for (int i = 0; i < allNames.Count; i++)
-        {
-            ct.ThrowIfCancellationRequested();
-            string name = FontFiles.RequireName(allNames[i]);
-            string src = Path.Combine(AclAndCacheService.WindowsFontsDir, name);
-            if (!File.Exists(src)) continue;
-
-            progress?.Report(new(10 + 70.0 * i / allNames.Count, "备份字体", name));
-            var record = storage.Capture(src, fontsBackupDir, removedSet.Contains(name));
-            record.BackupFilePath = Path.Combine(destination, "fonts", name);
-            records.Add(record);
-        }
+        var records = storage.CaptureFiles(allNames, AclAndCacheService.WindowsFontsDir, fontsBackupDir,
+            Path.Combine(destination, "fonts"), removedSet, progress, ct);
 
         int reused = records.Count(r => r.Reused);
         progress?.Report(new OperationProgress(85, "备份注册表", $"新存 {records.Count - reused} 个字体文件，复用 {reused} 个。"));
@@ -209,39 +198,50 @@ public sealed class BackupRestoreService
         finally { File.Delete(temp); }
     }
 
-    public List<BackupManifest> ListBackups(string dataRoot)
+    public List<BackupManifest> ListBackups(string dataRoot) => EnumerateBackups(dataRoot)
+        .OrderByDescending(m => m.IsGoldenBaseline)
+        .ThenByDescending(m => m.CreatedAtUtc)
+        .ToList();
+
+    internal IEnumerable<BackupManifest> EnumerateBackups(string dataRoot, CancellationToken ct = default)
     {
         string root = GetBackupsRoot(dataRoot);
-        if (!Directory.Exists(root)) return new List<BackupManifest>();
+        if (!Directory.Exists(root)) yield break;
 
-        var result = new List<BackupManifest>();
         foreach (string dir in Directory.EnumerateDirectories(root))
         {
-            string mf = Path.Combine(dir, "manifest.json");
-            if (!File.Exists(mf)) continue;
-            try
-            {
-                var m = JsonSerializer.Deserialize(File.ReadAllText(mf), WinFontStudioJsonContext.Default.BackupManifest);
-                if (m != null && m.Id == Path.GetFileName(dir) && m.IsGoldenBaseline == (m.Id == GoldenBaselineId))
-                {
-                    foreach (var file in m.Originals) FontFiles.RequireName(file.FileName);
-                    foreach (var file in m.Generated) FontFiles.RequireName(file.FileName);
-                    m.BackupDirectory = dir;
-                    result.Add(m);
-                }
-            }
-            catch { /* ignore malformed entry */ }
+            ct.ThrowIfCancellationRequested();
+            if (ReadManifest(dir) is { } backup) yield return backup;
         }
-
-        return result
-            .OrderByDescending(m => m.IsGoldenBaseline)
-            .ThenByDescending(m => m.CreatedAtUtc)
-            .ToList();
     }
 
-    private void RequireHealthy(BackupManifest manifest)
+    internal BackupManifest? FindBackup(string dataRoot, string id)
     {
-        var report = VerifyBackupIntegrity(manifest);
+        if (string.IsNullOrWhiteSpace(id) || id is "." or ".." || id.IndexOfAny(['/', '\\', ':', '\0']) >= 0 ||
+            id.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return null;
+        return ReadManifest(Path.Combine(GetBackupsRoot(dataRoot), id));
+    }
+
+    private static BackupManifest? ReadManifest(string directory)
+    {
+        string path = Path.Combine(directory, "manifest.json");
+        if (!File.Exists(path)) return null;
+        try
+        {
+            var manifest = JsonSerializer.Deserialize(File.ReadAllText(path), WinFontStudioJsonContext.Default.BackupManifest);
+            if (manifest == null || manifest.Id != Path.GetFileName(directory) ||
+                manifest.IsGoldenBaseline != (manifest.Id == GoldenBaselineId)) return null;
+            foreach (var file in manifest.Originals) FontFiles.RequireName(file.FileName);
+            foreach (var file in manifest.Generated) FontFiles.RequireName(file.FileName);
+            manifest.BackupDirectory = directory;
+            return manifest;
+        }
+        catch { return null; } // Ignore malformed or inaccessible entries, as in the history list.
+    }
+
+    private void RequireHealthy(BackupManifest manifest, CancellationToken ct)
+    {
+        var report = VerifyBackupIntegrity(manifest, ct);
         if (!report.IsHealthy)
             throw new InvalidDataException("备份完整性校验未通过：\n" + string.Join("\n", report.Issues.Take(10)));
     }
@@ -254,45 +254,42 @@ public sealed class BackupRestoreService
         return Path.Combine(directory, "reg", name);
     }
 
-    public BackupIntegrityReport VerifyBackupIntegrity(BackupManifest manifest)
+    public BackupIntegrityReport VerifyBackupIntegrity(BackupManifest manifest) => VerifyBackupIntegrity(manifest, default);
+
+    private static BackupIntegrityReport VerifyBackupIntegrity(BackupManifest manifest, CancellationToken ct)
     {
         var issues = new List<string>();
-        int verified = 0;
-
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (manifest.Originals.Count == 0 && (manifest.IsGoldenBaseline || manifest.Generated.Count == 0))
             issues.Add("备份中没有字体记录。");
-        foreach (var rec in manifest.Originals)
+
+        // Decide duplicate ownership in manifest order. Hash independent files concurrently.
+        var errors = new string?[manifest.Originals.Count];
+        var paths = new string[errors.Length];
+        string folder = Path.Combine(manifest.BackupDirectory, "fonts");
+        for (int i = 0; i < errors.Length; i++)
         {
-            string filePath;
-            try { filePath = Path.Combine(manifest.BackupDirectory, "fonts", FontFiles.RequireName(rec.FileName)); }
-            catch (InvalidDataException ex) { issues.Add(ex.Message); continue; }
-            if (!names.Add(rec.FileName)) { issues.Add($"重复的备份文件：{rec.FileName}"); continue; }
-
-            if (!File.Exists(filePath))
-            {
-                issues.Add($"缺失备份文件：{rec.FileName}");
-                continue;
-            }
-
-            if (rec.OriginalSize <= 0 || new FileInfo(filePath).Length != rec.OriginalSize)
-            {
-                issues.Add($"备份文件大小不符：{rec.FileName}");
-                continue;
-            }
-            string actual = BigEndianIO.Sha256FileHex(filePath);
-            if (!string.Equals(actual, rec.OriginalSha256, StringComparison.OrdinalIgnoreCase))
-            {
-                issues.Add($"SHA-256 校验失败：{rec.FileName}");
-                continue;
-            }
-
-            verified++;
+            var rec = manifest.Originals[i];
+            try { paths[i] = Path.Combine(folder, FontFiles.RequireName(rec.FileName)); }
+            catch (InvalidDataException ex) { errors[i] = ex.Message; continue; }
+            if (!names.Add(rec.FileName)) errors[i] = $"重复的备份文件：{rec.FileName}";
         }
+        FontFiles.Process(errors.Length, ct, i =>
+        {
+            if (errors[i] != null) return;
+            var rec = manifest.Originals[i];
+            var file = new FileInfo(paths[i]);
+            if (!file.Exists) errors[i] = $"缺失备份文件：{rec.FileName}";
+            else if (rec.OriginalSize <= 0 || file.Length != rec.OriginalSize) errors[i] = $"备份文件大小不符：{rec.FileName}";
+            else if (!IncrementalBackup.Matches(file.FullName, rec.OriginalSha256)) errors[i] = $"SHA-256 校验失败：{rec.FileName}";
+        });
+        issues.AddRange(errors.OfType<string>());
+        int verified = errors.Count(error => error == null);
 
         int regCount = 0;
         foreach (var path in manifest.RegistryBackupFiles)
         {
+            ct.ThrowIfCancellationRequested();
             try
             {
                 var file = new FileInfo(RegistryPath(manifest.BackupDirectory, path));
@@ -336,9 +333,9 @@ public sealed class BackupRestoreService
         using var operation = FontFiles.LockOperation(dataRoot);
         _registry.EnsureNoPendingFontMoves();
         progress?.Report(new OperationProgress(5, "校验备份", "正在核对文件校验值…"));
-        RequireHealthy(manifest);
+        RequireHealthy(manifest, ct);
         var (assocFile, assocFamily) = _registry.ReadKernelFontAssoc();
-        var plan = RestorePlan.Create(manifest, ListBackups(dataRoot), AclAndCacheService.WindowsFontsDir, assocFile, ct);
+        var plan = RestorePlan.Create(manifest, EnumerateBackups(dataRoot, ct), AclAndCacheService.WindowsFontsDir, assocFile, ct);
         var changed = plan.Changed;
         using var stage = new WorkingDirectory(Path.Combine(dataRoot, "RestoreStage"));
         string restoreStage = stage.DirectoryPath;
@@ -450,7 +447,7 @@ public sealed class BackupRestoreService
     {
         await Task.Run(async () =>
         {
-            RequireHealthy(manifest);
+            RequireHealthy(manifest, ct);
             string root = Path.GetFullPath(manifest.BackupDirectory);
             var sources = new List<string> { "manifest.json" };
             sources.AddRange(manifest.Originals.Select(r => $"fonts/{FontFiles.RequireName(r.FileName)}"));
@@ -547,8 +544,9 @@ public sealed class BackupRestoreService
             foreach (var rec in manifest.Originals)
             {
                 await Extract("fonts", FontFiles.RequireName(rec.FileName)).ConfigureAwait(false);
-                var bytes = await File.ReadAllBytesAsync(Path.Combine(temp, "fonts", rec.FileName), ct).ConfigureAwait(false);
-                SfntFont.ReadFace(bytes, 0, static _ => false);
+                ct.ThrowIfCancellationRequested();
+                using var font = File.OpenRead(Path.Combine(temp, "fonts", rec.FileName));
+                SfntFont.ReadFace(new SfntFont.Reader(font), 0, static _ => false);
                 rec.BackupFilePath = Path.Combine(dstDir, "fonts", rec.FileName);
                 rec.Reused = false;
             }
@@ -558,7 +556,7 @@ public sealed class BackupRestoreService
                 await Extract("reg", Path.GetFileName(file)).ConfigureAwait(false);
                 ValidateRegistryExport(RegistryPath(temp, file));
             }
-            RequireHealthy(manifest);
+            RequireHealthy(manifest, ct);
             await WriteEmergencyRestoreScriptAsync(temp, ct);
             manifest.BackupDirectory = dstDir;
             await WriteAtomicAsync(Path.Combine(temp, "manifest.json"),
@@ -630,13 +628,13 @@ public sealed class BackupRestoreService
                 if ($manifest.RegistryHashes.$name -and $hash -ne $manifest.RegistryHashes.$name) { throw "注册表校验失败：$name" }
                 $path
             }
-            Write-Host "[1/3] 还原注册表备份..."
+            Write-Host "[1/3] 正在还原注册表…"
             foreach ($file in $registry) {
                 & reg.exe import $file | Out-Null
                 if ($LASTEXITCODE) { throw "注册表导入失败：$file" }
             }
 
-            Write-Host "[2/3] 安排重启时还原字体..."
+            Write-Host "[2/3] 正在登记重启时要还原的字体…"
             Get-ChildItem -LiteralPath $Stage -File | ForEach-Object {
                 $dst = Join-Path $FontsDir $_.Name
                 $staged = $_.FullName
@@ -648,55 +646,16 @@ public sealed class BackupRestoreService
                 if (![WfsEmergencyMove]::MoveFileEx($staged, $dst, 5)) { throw "安排字体还原失败：$dst" }
             }
 
-            Write-Host "[3/3] Clearing FontCache..."
+            Write-Host "[3/3] 正在清理字体缓存…"
             & sc.exe stop FontCache | Out-Null
             Remove-Item -Force -ErrorAction SilentlyContinue "$env:SystemRoot\System32\FNTCACHE.DAT"
             Remove-Item -Force -ErrorAction SilentlyContinue "$env:SystemRoot\ServiceProfiles\LocalService\AppData\Local\FontCache\*"
-            Write-Host "DONE! Please reboot Windows now: shutdown /r /t 5"
+            Write-Host "请保存工作并重启 Windows，完成字体还原。"
             """;
 
         string scriptPath = Path.Combine(snapshotDir, "EmergencyRestore.ps1");
         await File.WriteAllTextAsync(scriptPath, script, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true), ct);
 
-        // Also generate a pure-CMD WinRE recovery script that auto-detects the real Windows partition letter in WinRE
-        const string winreCmd = """
-            @echo off
-            setlocal DisableDelayedExpansion
-            echo ============================================================
-            echo  WinFont Studio - WinRE / Safe Mode Emergency Font Restore
-            echo ============================================================
-            set "SRC=%~dp0fonts"
-            set "WIN_DRIVE="
-            for %%D in (C D E F G H I J K L M N O P Q R S T U V W X Y Z) do (
-                if exist "%%D:\Windows\Fonts\seguisym.ttf" (
-                    if /I not "%%D:"=="X:" (
-                        set "WIN_DRIVE=%%D:"
-                        goto :found
-                    )
-                )
-            )
-            echo [ERROR] Could not locate Windows\Fonts partition automatically.
-            pause
-            exit /b 1
-            :found
-            echo Detected Windows partition: %WIN_DRIVE%\Windows\Fonts
-            echo Restoring backup fonts from: %SRC%
-            for %%F in ("%SRC%\*.ttf" "%SRC%\*.ttc" "%SRC%\*.otf") do if exist "%%~fF" (
-                fc /b "%%~fF" "%WIN_DRIVE%\Windows\Fonts\%%~nxF" >nul 2>nul
-                if errorlevel 1 (
-                    xcopy "%%~fF" "%WIN_DRIVE%\Windows\Fonts\" /Y /H /R
-                    if errorlevel 1 exit /b 1
-                    icacls "%WIN_DRIVE%\Windows\Fonts\%%~nxF" /grant "*S-1-5-18:(F)" "*S-1-5-32-544:(F)" "*S-1-5-32-545:(RX)" "*S-1-5-19:(RX)" "*S-1-15-2-1:(RX)" "*S-1-15-2-2:(RX)"
-                    if errorlevel 1 exit /b 1
-                )
-            )
-            del /F /Q "%WIN_DRIVE%\Windows\System32\FNTCACHE.DAT" 2>nul
-            del /F /Q "%WIN_DRIVE%\Windows\ServiceProfiles\LocalService\AppData\Local\FontCache\*.*" 2>nul
-            echo.
-            echo [OK] Restore completed. You may close Command Prompt and reboot Windows.
-            pause
-            """;
-        string winrePath = Path.Combine(snapshotDir, "WinRE-Restore.cmd");
-        await File.WriteAllTextAsync(winrePath, winreCmd.ReplaceLineEndings("\r\n"), Encoding.ASCII, ct);
+        await WinReFontScript.WriteAsync(snapshotDir, restore: true, ct);
     }
 }

@@ -1,12 +1,19 @@
 namespace WinFontStudio.Core.OpenType;
 
 /// <summary>
-/// Builds a TrueType Collection (.ttc v1.0) with automatic SHA-256 table deduplication
+/// Builds a TrueType Collection (.ttc v1.0) with byte-for-byte table deduplication
 /// so dual-face collections (e.g. Microsoft YaHei + Microsoft YaHei UI) share glyf/loca/cmap/GSUB/GPOS.
 /// </summary>
 public static class TtcBuilder
 {
     public static byte[] Build(IReadOnlyList<SfntFont> faces)
+    {
+        byte[] output = [];
+        WriteTo(faces, ref output, exactSize: true);
+        return output;
+    }
+
+    internal static int WriteTo(IReadOnlyList<SfntFont> faces, ref byte[] output, bool exactSize = false)
     {
         if (faces.Count == 0)
             throw new ArgumentException("At least one face is required for a TTC.", nameof(faces));
@@ -29,7 +36,7 @@ public static class TtcBuilder
 
         // Deduplicate table blobs across all faces while keeping 'head' separate per face if bytes differ
         var uniqueTables = new List<(byte[] Bytes, uint Checksum, int Offset)>();
-        var dedupMap = new Dictionary<string, int>(StringComparer.Ordinal);
+        var dedupMap = new Dictionary<(string Tag, int Length, uint Checksum), List<int>>();
         var shared = new Dictionary<(string Tag, byte[] Bytes), int>();
         var faceTableRefs = new List<List<(string Tag, int UniqueIndex)>>(numFonts);
 
@@ -52,13 +59,24 @@ public static class TtcBuilder
                     BigEndianIO.WriteUInt32(bytes, 8, 0);
                 }
 
-                string key = $"{tag}:{BigEndianIO.Sha256Hex(bytes)}";
-                if (!dedupMap.TryGetValue(key, out int idx))
+                uint checksum = BigEndianIO.ComputeTableChecksum(bytes);
+                var key = (tag, bytes.Length, checksum);
+                if (!dedupMap.TryGetValue(key, out var candidates))
+                    dedupMap[key] = candidates = new List<int>(1);
+
+                // A table checksum is only a bucket key. Distinct tables may have equal sums.
+                int idx = -1;
+                foreach (int candidate in candidates)
                 {
-                    uint checksum = BigEndianIO.ComputeTableChecksum(bytes);
+                    if (!bytes.AsSpan().SequenceEqual(uniqueTables[candidate].Bytes)) continue;
+                    idx = candidate;
+                    break;
+                }
+                if (idx < 0)
+                {
                     idx = uniqueTables.Count;
                     uniqueTables.Add((bytes, checksum, dataCursor));
-                    dedupMap[key] = idx;
+                    candidates.Add(idx);
                     dataCursor = checked(dataCursor + BigEndianIO.Pad4(bytes.Length));
                 }
                 shared.Add((tag, faces[f].Tables[tag]), idx);
@@ -67,7 +85,7 @@ public static class TtcBuilder
             faceTableRefs.Add(refs);
         }
 
-        byte[] output = new byte[dataCursor];
+        output = BigEndianIO.OutputBuffer(output, dataCursor, exactSize);
 
         // Write TTC header
         BigEndianIO.WriteTag(output, 0, "ttcf");
@@ -107,10 +125,10 @@ public static class TtcBuilder
         // Write unique table payloads
         foreach (var (bytes, _, offset) in uniqueTables)
         {
-            Buffer.BlockCopy(bytes, 0, output, offset, bytes.Length);
+            BigEndianIO.CopyPaddedTable(bytes, output, offset);
         }
 
-        return output;
+        return dataCursor;
     }
 
     public static void BuildToFile(IReadOnlyList<SfntFont> faces, string outputPath)

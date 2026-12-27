@@ -38,6 +38,55 @@ public sealed class WorkflowTests : IDisposable
     }
 
     [Fact]
+    public void SelectiveReadsStillRejectInvalidUnrequestedTables()
+    {
+        string path = Font("bad-offset.ttf");
+        byte[] data = File.ReadAllBytes(path);
+        int count = BigEndianIO.ReadUInt16(data, 4);
+        int glyph = Enumerable.Range(0, count).Select(i => 12 + i * 16)
+            .Single(offset => BigEndianIO.ReadTag(data, offset) == "glyf");
+        BigEndianIO.WriteUInt32(data, glyph + 8, uint.MaxValue);
+        File.WriteAllBytes(path, data);
+        Assert.Throws<InvalidDataException>(() => SfntFont.ContainsWindowsFamilyName(path, "Example"));
+        Assert.Throws<InvalidDataException>(() => FontInspector.InspectFile(path));
+        File.WriteAllBytes(path, data[..10]);
+        Assert.False(SfntFont.ContainsWindowsFamilyName(path, "Example"));
+        Assert.Throws<InvalidDataException>(() => FontInspector.InspectFile(path));
+    }
+
+    [Fact]
+    public void FormatFourCoverageExcludesMissingAndWrappedGlyphs()
+    {
+        string path = Font("coverage.ttf");
+        var font = SfntFont.LoadFromFile(path);
+        var cmap = font.Tables["cmap"] = new byte[60];
+        BigEndianIO.WriteUInt16(cmap, 2, 1);
+        BigEndianIO.WriteUInt16(cmap, 4, 3);
+        BigEndianIO.WriteUInt16(cmap, 6, 1);
+        BigEndianIO.WriteUInt32(cmap, 8, 12);
+        // A..C maps directly with B wrapping to zero. The second segment uses a glyph array.
+        ushort[] words = [4, 48, 0, 6, 0, 0, 0, 67, 0x4E03, 0xFFFF, 0, 65, 0x4E00, 0xFFFF,
+            unchecked((ushort)-66), 0xFFFF, 1, 0, 4, 0, 2, 0, 1, 3];
+        for (int i = 0; i < words.Length; i++) BigEndianIO.WriteUInt16(cmap, 12 + 2 * i, words[i]);
+        font.SaveToFile(path);
+        var info = FontInspector.InspectFile(path);
+        Assert.Equal(new FontCoverageInfo(4, 2, 0, 2, 0, false, false, false), info.Coverage);
+    }
+
+    [Fact]
+    public void FormatTwelveCountsRangesAndChecksAllSampleCharacters()
+    {
+        string path = Font("large-cmap.ttf");
+        var font = SfntFont.LoadFromFile(path);
+        var cmap = font.Tables["cmap"];
+        BigEndianIO.WriteUInt32(cmap, 28, 0);
+        BigEndianIO.WriteUInt32(cmap, 32, 0xFFFF);
+        font.SaveToFile(path);
+        Assert.Equal(new FontCoverageInfo(65535, 0x5200, 0x19C0, 0x24F, 0x130, true, true, true),
+            FontInspector.InspectFile(path).Coverage);
+    }
+
+    [Fact]
     public void DirectoryIgnoresOtherFamiliesAndMissingGlyphZero()
     {
         Font("regular.ttf");
@@ -145,6 +194,40 @@ public sealed class WorkflowTests : IDisposable
     }
 
     [Fact]
+    public async Task OfflineScriptsCheckTheTargetAndInputBeforeReportingSuccess()
+    {
+        var source = FontInspector.InspectFile(Font("source.ttf"));
+        var package = await new FontPackageGenerator().GeneratePackageAsync(source, [],
+            SystemFontCatalog.CreateDefaultCatalog(), new(), Path.Combine(root, "pack"));
+        var zip = Path.Combine(root, "backup.zip");
+        await backup.ExportBackupToZipAsync(await Snapshot(), zip);
+        var imported = await backup.ImportBackupFromZipAsync(zip, Path.Combine(root, "imported"));
+
+        string apply = await File.ReadAllTextAsync(Path.Combine(package.OutputDirectory, "WinRE-Apply.cmd"));
+        string restore = await File.ReadAllTextAsync(Path.Combine(imported.BackupDirectory, "WinRE-Restore.cmd"));
+        Assert.Contains("set \"SRC=%~dp0\"", apply);
+        Assert.Contains("set \"SRC=%~dp0fonts\\\"", restore);
+        foreach (string script in new[] { apply, restore })
+        {
+            int guard = script.IndexOf("if defined WIN_DRIVE goto :multiple", StringComparison.Ordinal);
+            int copy = script.IndexOf("xcopy ", StringComparison.Ordinal);
+            int empty = script.IndexOf("if not defined FOUND", StringComparison.Ordinal);
+            int clearCache = script.IndexOf("del /F", StringComparison.Ordinal);
+            Assert.True(guard >= 0 && guard < copy && copy < empty && empty < clearCache);
+            Assert.Contains("\r\n:multiple\r\n", script);
+            Assert.DoesNotContain("goto :found", script);
+        }
+    }
+
+    [Fact]
+    public void RegisteredFontNeedsAResolvedFileToCountAsALocalMapping()
+    {
+        var entry = new DirectWriteProbeEntry("Example", true, "-", "-", 0, 400, "");
+        Assert.False(entry.HasLocalFile);
+        Assert.True((entry with { ResolvedFileName = "a.ttf", ResolvedFullPath = @"C:\Windows\Fonts\a.ttf" }).HasLocalFile);
+    }
+
+    [Fact]
     public async Task DamagedRegistryIsRejectedWithoutPublishingPartialSnapshot()
     {
         var m = await Snapshot();
@@ -233,6 +316,8 @@ public sealed class WorkflowTests : IDisposable
         var bundle = FontDownloadService.LoadFromFiles([c, b, a, c]);
         Assert.Equal(a, bundle.PrimaryFont.FilePath);
         Assert.Equal(c, Assert.Single(bundle.AdditionalWeights).FilePath);
+        Assert.Equal(BigEndianIO.Sha256FileHex(a), bundle.PrimaryFont.Sha256);
+        Assert.Equal(BigEndianIO.Sha256FileHex(c), bundle.AdditionalWeights[0].Sha256);
         Assert.Throws<InvalidDataException>(() => FontDownloadService.LoadFromFiles([a, "something.zip"]));
     }
 
@@ -278,6 +363,44 @@ public sealed class WorkflowTests : IDisposable
     private sealed class CancelOnBuild(CancellationTokenSource source) : IProgress<OperationProgress>
     {
         public void Report(OperationProgress value) { if (value.Percent > 40) source.Cancel(); }
+    }
+
+    [Fact]
+    public async Task ParallelVerificationPreservesIssueOrderAndDuplicateChecks()
+    {
+        var manifest = await Snapshot();
+        var original = manifest.Originals[0];
+        original.OriginalSha256 = new string('0', 64);
+        manifest.Originals.Add(new BackupFileRecord { FileName = "missing.ttf" });
+        manifest.Originals.Add(new BackupFileRecord { FileName = "SEGOEUI.TTF" });
+        var report = backup.VerifyBackupIntegrity(manifest);
+        Assert.False(report.IsHealthy);
+        Assert.Equal(0, report.VerifiedFiles);
+        Assert.Equal(3, report.CorruptedOrMissingFiles);
+        Assert.Collection(report.Issues,
+            issue => Assert.Contains("SHA-256", issue),
+            issue => Assert.Contains("missing.ttf", issue),
+            issue => Assert.Contains("重复", issue));
+    }
+
+    [Fact]
+    public async Task LegacyPointerNeverFallsBackToAnUnrelatedSnapshot()
+    {
+        await Snapshot("other");
+        var latest = await Snapshot("chosen");
+        string pointer = Path.Combine(root, "latest-deployment.txt");
+        var service = new SystemVerifyService();
+        foreach (string value in new[] { "missing", "../Backups/chosen", "restore:../Backups/chosen", "restore:missing" })
+        {
+            File.WriteAllText(pointer, value);
+            Assert.Throws<InvalidDataException>(() => service.RunVerification(root));
+        }
+        latest.Status = "deploying";
+        await backup.SaveManifestAsync(latest);
+        File.WriteAllText(pointer, latest.Id);
+        Assert.Throws<InvalidDataException>(() => service.RunVerification(root));
+        File.Delete(pointer);
+        Assert.Equal("other", service.RunVerification(root).LatestManifestId);
     }
 
     [Fact]

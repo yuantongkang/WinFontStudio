@@ -12,62 +12,89 @@ public sealed class SfntFont
 
     public static SfntFont LoadFromFile(string path, int faceIndex = 0)
     {
-        byte[] data = File.ReadAllBytes(path);
-        return LoadFromBytes(data, faceIndex);
+        using var file = File.OpenRead(path);
+        return ReadFace(new Reader(file), faceIndex);
     }
 
-    public static SfntFont LoadFromBytes(byte[] data, int faceIndex = 0) => ReadFace(data, faceIndex);
+    public static SfntFont LoadFromBytes(byte[] data, int faceIndex = 0) => ReadFace(new Reader(data), faceIndex);
 
-    internal static int FaceCount(ReadOnlySpan<byte> data)
+    // The same bounds checks apply to buffered input and selective reads from an open font file.
+    internal readonly ref struct Reader
     {
-        if (data.Length < 12) throw new InvalidDataException("字体文件头不完整。");
-        if (BigEndianIO.ReadTag(data, 0) != "ttcf") return 1;
-        uint count = BigEndianIO.ReadUInt32(data, 8);
-        if (BigEndianIO.ReadUInt32(data, 4) is not (0x10000 or 0x20000) || count == 0 || count > (data.Length - 12) / 4)
-            throw new InvalidDataException("TTC 版本或字面目录无效。");
-        return (int)count;
-    }
+        private readonly ReadOnlySpan<byte> _bytes;
+        private readonly FileStream? _file;
+        public int Length { get; }
+        public bool IsCollection { get; }
+        public int FaceCount { get; }
 
-    // Always check the complete directory, but materialize only tables the caller needs.
-    internal static SfntFont ReadFace(byte[] data, int faceIndex, Func<string, bool>? include = null, bool verifyTables = false)
-    {
-        if ((uint)faceIndex >= FaceCount(data)) throw new ArgumentOutOfRangeException(nameof(faceIndex));
-        uint start = BigEndianIO.ReadTag(data, 0) == "ttcf" ? BigEndianIO.ReadUInt32(data, 12 + faceIndex * 4) : 0;
-        if (start > data.Length - 12) throw new InvalidDataException("字面位置超出字体文件范围。");
-        int sfntOffset = (int)start;
+        public Reader(ReadOnlySpan<byte> bytes) : this(bytes, null) { }
+        public Reader(FileStream file, ReadOnlySpan<byte> prefix = default) : this(prefix, file) { }
 
-        var font = new SfntFont
+        private Reader(ReadOnlySpan<byte> bytes, FileStream? file)
         {
-            SfntVersion = BigEndianIO.ReadUInt32(data, sfntOffset)
-        };
+            _file = file;
+            _bytes = bytes;
+            long length = file?.Length ?? bytes.Length;
+            if (length < 12 || length > Array.MaxLength) throw new InvalidDataException("字体文件长度无效。");
+            Length = (int)length;
+            var header = Slice(0, 12);
+            IsCollection = BigEndianIO.ReadUInt32(header, 0) == 0x74746366; // ttcf
+            FaceCount = 1;
+            if (!IsCollection) return;
+            uint count = BigEndianIO.ReadUInt32(header, 8);
+            if (BigEndianIO.ReadUInt32(header, 4) is not (0x10000 or 0x20000) || count == 0 || count > (Length - 12) / 4)
+                throw new InvalidDataException("TTC 版本或字面目录无效。");
+            FaceCount = (int)count;
+        }
 
-        ushort numTables = BigEndianIO.ReadUInt16(data, sfntOffset + 4);
-        int dirBase = sfntOffset + 12;
+        public ReadOnlySpan<byte> Slice(int offset, int length) =>
+            offset <= _bytes.Length - length ? _bytes.Slice(offset, length) : Copy(offset, length);
+
+        public byte[] Copy(int offset, int length)
+        {
+            if (_file == null || offset <= _bytes.Length - length) return _bytes.Slice(offset, length).ToArray();
+            var result = GC.AllocateUninitializedArray<byte>(length);
+            _file.Position = offset;
+            _file.ReadExactly(result);
+            return result;
+        }
+    }
+
+    internal static SfntFont ReadFace(Reader data, int faceIndex, Func<string, bool>? include = null, bool verifyTables = false)
+    {
+        if ((uint)faceIndex >= data.FaceCount) throw new ArgumentOutOfRangeException(nameof(faceIndex));
+        uint start = data.IsCollection ? BigEndianIO.ReadUInt32(data.Slice(12 + faceIndex * 4, 4), 0) : 0;
+        if (start > data.Length - 12) throw new InvalidDataException("字面位置超出字体文件范围。");
+        var header = data.Slice((int)start, 12);
+        var font = new SfntFont { SfntVersion = BigEndianIO.ReadUInt32(header, 0) };
+        ushort numTables = BigEndianIO.ReadUInt16(header, 4);
+        int dirBase = (int)start + 12;
         if (font.SfntVersion is not (0x10000 or 0x4F54544F or 0x74727565 or 0x74797031) ||
             numTables is 0 or > 4095 || numTables > (data.Length - dirBase) / 16)
             throw new InvalidDataException("无效的 SFNT 版本或表目录。");
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var directory = data.Slice(dirBase, numTables * 16);
+        var seen = new HashSet<string>(numTables, StringComparer.Ordinal);
         long total = 0;
 
         for (int i = 0; i < numTables; i++)
         {
-            int entryOff = dirBase + i * 16;
-            string tag = BigEndianIO.ReadTag(data, entryOff);
-            uint offset = BigEndianIO.ReadUInt32(data, entryOff + 8);
-            uint length = BigEndianIO.ReadUInt32(data, entryOff + 12);
+            int entryOff = i * 16;
+            string tag = BigEndianIO.ReadTag(directory, entryOff);
+            uint offset = BigEndianIO.ReadUInt32(directory, entryOff + 8);
+            uint length = BigEndianIO.ReadUInt32(directory, entryOff + 12);
 
             total += length;
             if (!seen.Add(tag) || (long)offset + length > data.Length || total > data.Length)
                 throw new InvalidDataException($"字体表 {tag} 重复或超出文件范围。");
-            var bytes = data.AsSpan((int)offset, (int)length);
             if (verifyTables)
             {
+                var bytes = data.Slice((int)offset, (int)length);
                 uint checksum = BigEndianIO.ComputeTableChecksum(bytes);
                 if (tag == "head" && bytes.Length >= 12) checksum -= BigEndianIO.ReadUInt32(bytes, 8);
-                if (checksum != BigEndianIO.ReadUInt32(data, entryOff + 4))
+                if (checksum != BigEndianIO.ReadUInt32(directory, entryOff + 4))
                     throw new InvalidDataException($"字面 {faceIndex} 的 {tag} 表校验和不一致。");
             }
-            if (include == null || include(tag)) font.Tables.Add(tag, bytes.ToArray());
+            if (include == null || include(tag)) font.Tables.Add(tag, data.Copy((int)offset, (int)length));
         }
 
         return font;
@@ -157,24 +184,22 @@ public sealed class SfntFont
     /// </summary>
     public static void ValidateFontFile(string filePath) => Validate(File.ReadAllBytes(filePath), filePath);
 
-    internal static void Validate(byte[] data, string filePath)
+    internal static void Validate(ReadOnlySpan<byte> data, string filePath)
     {
         if (data.Length < 64)
             throw new InvalidDataException($"生成的字体文件过小或已损坏: {Path.GetFileName(filePath)}");
 
-        string magic = BigEndianIO.ReadTag(data, 0);
-        int faceCount = FaceCount(data);
-
-        if (magic != "ttcf")
+        var reader = new Reader(data);
+        if (!reader.IsCollection)
         {
             uint checksum = BigEndianIO.ComputeTableChecksum(data);
             if (checksum != 0xB1B0AFBAu)
                 throw new InvalidDataException($"字体校验和异常 ({checksum:X8} != B1B0AFBA): {Path.GetFileName(filePath)}");
         }
 
-        for (int i = 0; i < faceCount; i++)
+        for (int i = 0; i < reader.FaceCount; i++)
         {
-            var face = ReadFace(data, i, static tag => tag is "head" or "name" or "cmap" or "OS/2", verifyTables: true);
+            var face = ReadFace(reader, i, static tag => tag is "head" or "name" or "cmap" or "OS/2", verifyTables: true);
             foreach (var (req, minimum) in new[] { ("head", 54), ("name", 6), ("cmap", 4), ("OS/2", 64) })
             {
                 if (!face.Tables.TryGetValue(req, out var table) || table.Length < minimum)
@@ -198,26 +223,31 @@ public sealed class SfntFont
     /// </summary>
     public static bool ContainsWindowsFamilyName(string filePath, string expectedFamilyName)
     {
-        byte[] data = File.ReadAllBytes(filePath);
-        if (data.Length < 12) return false;
-
-        int faceCount = FaceCount(data);
-
-        for (int i = 0; i < faceCount; i++)
+        using var file = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.RandomAccess);
+        if (file.Length < 12) return false;
+        // A TTC lookup can alternate between the directory and distant name tables for each face.
+        Span<byte> prefix = stackalloc byte[(int)Math.Min(file.Length, 4096)];
+        file.ReadExactly(prefix);
+        var data = new Reader(file, prefix);
+        for (int i = 0; i < data.FaceCount; i++)
         {
             var face = ReadFace(data, i, static tag => tag == "name");
-            if (!face.Tables.TryGetValue("name", out var nameBytes)) continue;
-            var entries = NameTableEditor.Parse(nameBytes);
-            if (entries.Any(r => r.PlatformId == 3 && r.NameId == 1 &&
-                                 string.Equals(r.DecodeString(), expectedFamilyName, StringComparison.OrdinalIgnoreCase)))
-            {
+            if (face.Tables.TryGetValue("name", out var nameBytes) &&
+                NameTableEditor.ContainsWindowsFamilyName(nameBytes, expectedFamilyName))
                 return true;
-            }
         }
         return false;
     }
 
     public byte[] ToBytes()
+    {
+        byte[] output = [];
+        WriteTo(ref output, exactSize: true);
+        return output;
+    }
+
+    // A package worker can reuse a larger array. Only the returned prefix belongs to this face.
+    internal int WriteTo(ref byte[] output, bool exactSize = false)
     {
         var orderedTags = Tables.Keys.OrderBy(t => t, StringComparer.Ordinal).ToList();
         ushort numTables = checked((ushort)orderedTags.Count);
@@ -230,7 +260,7 @@ public sealed class SfntFont
             totalSize = checked(totalSize + BigEndianIO.Pad4(Tables[tag].Length));
         }
 
-        byte[] output = new byte[totalSize];
+        output = BigEndianIO.OutputBuffer(output, totalSize, exactSize);
         BigEndianIO.WriteUInt32(output, 0, SfntVersion);
         BigEndianIO.WriteUInt16(output, 4, numTables);
         BigEndianIO.WriteUInt16(output, 6, searchRange);
@@ -261,7 +291,7 @@ public sealed class SfntFont
             BigEndianIO.WriteUInt32(output, recOff + 8, (uint)cursor);
             BigEndianIO.WriteUInt32(output, recOff + 12, (uint)tableData.Length);
 
-            Buffer.BlockCopy(tableData, 0, output, cursor, tableData.Length);
+            BigEndianIO.CopyPaddedTable(tableData, output, cursor);
             cursor += BigEndianIO.Pad4(tableData.Length);
         }
 
@@ -273,7 +303,7 @@ public sealed class SfntFont
             BinaryPrimitives.WriteUInt32BigEndian(output.AsSpan(headOffset + 8, 4), adjustment);
         }
 
-        return output;
+        return totalSize;
     }
 
     public void SaveToFile(string path)

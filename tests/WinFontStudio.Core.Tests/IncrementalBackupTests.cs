@@ -35,6 +35,28 @@ public sealed class IncrementalBackupTests : IDisposable
     }
 
     [Fact]
+    public void BatchCapturePreservesOrderAndSkipsMissingFonts()
+    {
+        string live = Folder("live");
+        string staged = Folder("staged");
+        string final = Path.Combine(root.FullName, "final");
+        string[] names = ["b.ttf", "removed.ttc", "missing.ttf", "a.otf"];
+        foreach (string name in names.Where(name => name != "missing.ttf"))
+            File.WriteAllText(Path.Combine(live, name), name);
+
+        var backup = new IncrementalBackup([]);
+        var records = backup.CaptureFiles(names, live, staged, final, ["removed.ttc"], null, default);
+        Assert.Equal(["b.ttf", "removed.ttc", "a.otf"], records.Select(r => r.FileName));
+        Assert.Equal("removed.ttc", Assert.Single(records, r => r.WasRemoved).FileName);
+        foreach (var record in records)
+        {
+            Assert.Equal(Path.Combine(final, record.FileName), record.BackupFilePath);
+            Assert.True(IncrementalBackup.Matches(Path.Combine(staged, record.FileName), record.OriginalSha256));
+        }
+        Assert.ThrowsAny<OperationCanceledException>(() => backup.CaptureFiles(names, live, staged, final, [], null, new(true)));
+    }
+
+    [Fact]
     public void DamagedPriorCopyCannotPoisonNewSnapshot()
     {
         File.WriteAllText(Path.Combine(Folder("live"), "a.ttf"), "valid");

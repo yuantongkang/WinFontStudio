@@ -126,12 +126,12 @@ public sealed class FontPackageGenerator
         {
             if (!string.IsNullOrWhiteSpace(customSourcePath))
             {
-                return Source(customSourcePath).Clone();
+                return Source(customSourcePath);
             }
 
             if (weightFontCache.TryGetValue(weight, out var cached))
             {
-                return cached.Clone();
+                return cached;
             }
 
             // 1) Native multi-weight static pool (e.g. HarmonyOS Sans SC / MiSans static weights)
@@ -140,7 +140,7 @@ public sealed class FontPackageGenerator
                 var best = staticPool.MinBy(f => Math.Abs(f.WeightClass - weight))!;
                 var loaded = Source(best.FilePath);
                 weightFontCache[weight] = loaded;
-                return loaded.Clone();
+                return loaded;
             }
 
             // 2) Single Variable Font + local python fontTools
@@ -153,7 +153,7 @@ public sealed class FontPackageGenerator
                     usedFontTools = true;
                     var loaded = SfntFont.LoadFromFile(created);
                     weightFontCache[weight] = loaded;
-                    return loaded.Clone();
+                    return loaded;
                 }
                 progress?.Report(new(28, "生成静态字重", $"无法生成字重 {weight}，改用默认字形。"));
             }
@@ -161,7 +161,7 @@ public sealed class FontPackageGenerator
             // 3) Pure-C# direct clone fallback
             var baseFont = Source(primarySource.FilePath);
             weightFontCache[weight] = baseFont;
-            return baseFont.Clone();
+            return baseFont;
         }
 
         if (primarySource.IsVariableFont && pythonExe != null && staticPool.Count == 0)
@@ -183,68 +183,25 @@ public sealed class FontPackageGenerator
             }
         }
 
-        var generatedFiles = new List<GeneratedFileRecord>();
+        // Resolve files and optional fontTools instances once, before concurrent reads of the templates.
+        var templates = new SfntFont[activeBuildTargets.Count][];
         var regAdd = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-
         for (int i = 0; i < activeBuildTargets.Count; i++)
         {
             ct.ThrowIfCancellationRequested();
             var target = activeBuildTargets[i];
-            double pct = 30 + (i * 62.0 / Math.Max(1, activeBuildTargets.Count));
-            progress?.Report(new OperationProgress(pct, "生成替换字体", $"正在生成 {target.FileName} ({target.DisplayTitle})"));
-
-            void WriteFace(byte[] bytes, string kind, bool added = false)
+            if (target.Action is TargetActionKind.ReplaceVariable or TargetActionKind.AddVariable)
             {
-                SfntFont.Validate(bytes, target.FileName);
-                string path = Path.Combine(outputDirectory, target.FileName);
-                File.WriteAllBytes(path, bytes);
-                generatedFiles.Add(new GeneratedFileRecord
-                {
-                    FileName = target.FileName, Kind = kind, Size = bytes.Length,
-                    Sha256 = BigEndianIO.Sha256Hex(bytes), IsAddedFile = added, RegistryValueName = target.RegistryValueName
-                });
+                templates[i] = [Source(target.CustomSourceFilePath ?? primarySource.FilePath)];
+                if (target.Action == TargetActionKind.AddVariable && !string.IsNullOrWhiteSpace(target.RegistryValueName))
+                    regAdd[target.RegistryValueName] = target.FileName;
+                continue;
             }
-
-            switch (target.Action)
-            {
-                case TargetActionKind.ReplaceSingle:
-                {
-                    var spec = target.Faces[0];
-                    var sfnt = await ResolveWeightFontAsync(spec.EffectiveInstanceWeight, target.CustomSourceFilePath);
-                    sfnt.ApplyFaceSpec(spec, keepVariableTables: false);
-                    WriteFace(sfnt.ToBytes(), "single");
-                    break;
-                }
-
-                case TargetActionKind.ReplaceTtc:
-                {
-                    var faces = new List<SfntFont>(target.Faces.Count);
-                    foreach (var spec in target.Faces)
-                    {
-                        var sfnt = await ResolveWeightFontAsync(spec.EffectiveInstanceWeight, target.CustomSourceFilePath);
-                        sfnt.ApplyFaceSpec(spec, keepVariableTables: false);
-                        faces.Add(sfnt);
-                    }
-                    WriteFace(TtcBuilder.Build(faces), "ttc");
-                    break;
-                }
-
-                case TargetActionKind.ReplaceVariable:
-                case TargetActionKind.AddVariable:
-                {
-                    var spec = target.Faces[0];
-                    var sfnt = Source(target.CustomSourceFilePath ?? primarySource.FilePath).Clone();
-                    sfnt.ApplyFaceSpec(spec, keepVariableTables: sfnt.IsVariable);
-                    bool isAdded = target.Action == TargetActionKind.AddVariable;
-                    WriteFace(sfnt.ToBytes(), "variable", isAdded);
-                    if (isAdded && !string.IsNullOrWhiteSpace(target.RegistryValueName))
-                    {
-                        regAdd[target.RegistryValueName] = target.FileName;
-                    }
-                    break;
-                }
-            }
+            templates[i] = new SfntFont[target.Faces.Count];
+            for (int j = 0; j < target.Faces.Count; j++)
+                templates[i][j] = await ResolveWeightFontAsync(target.Faces[j].EffectiveInstanceWeight, target.CustomSourceFilePath);
         }
+        var generatedFiles = WriteTargets(activeBuildTargets, templates, outputDirectory, progress, ct);
 
         // Register unmodified primary source font so apps & FontLink can reference it directly
         ct.ThrowIfCancellationRequested();
@@ -283,50 +240,65 @@ public sealed class FontPackageGenerator
         var json = JsonSerializer.Serialize(result, WinFontStudioJsonContext.Default.GeneratedPackageResult);
         await File.WriteAllTextAsync(Path.Combine(outputDirectory, "package-manifest.json"), json, ct);
 
-        // Also emit a WinRE-Apply.cmd script inside the generated font pack for Advanced Startup / Recovery CMD deployment
-        const string winreApply = """
-            @echo off
-            setlocal DisableDelayedExpansion
-            echo ============================================================
-            echo  WinFont Studio - WinRE / Safe Mode Offline Font Apply
-            echo ============================================================
-            set "SRC=%~dp0"
-            set "WIN_DRIVE="
-            for %%D in (C D E F G H I J K L M N O P Q R S T U V W X Y Z) do (
-                if exist "%%D:\Windows\Fonts\seguisym.ttf" (
-                    if /I not "%%D:"=="X:" (
-                        set "WIN_DRIVE=%%D:"
-                        goto :found
-                    )
-                )
-            )
-            echo [ERROR] Could not locate Windows\Fonts partition automatically.
-            pause
-            exit /b 1
-            :found
-            echo Detected Windows partition: %WIN_DRIVE%\Windows\Fonts
-            set "COPIED="
-            for %%F in ("%SRC%*.ttf" "%SRC%*.ttc" "%SRC%*.otf") do if exist "%%~fF" (
-                xcopy "%%~fF" "%WIN_DRIVE%\Windows\Fonts\" /Y /H /R
-                if errorlevel 1 exit /b 1
-                icacls "%WIN_DRIVE%\Windows\Fonts\%%~nxF" /grant "*S-1-5-18:(F)" "*S-1-5-32-544:(F)" "*S-1-5-32-545:(RX)" "*S-1-5-19:(RX)" "*S-1-15-2-1:(RX)" "*S-1-15-2-2:(RX)"
-                if errorlevel 1 exit /b 1
-                set "COPIED=1"
-            )
-            if not defined COPIED exit /b 1
-            del /F /Q "%WIN_DRIVE%\Windows\System32\FNTCACHE.DAT" 2>nul
-            del /F /Q "%WIN_DRIVE%\Windows\ServiceProfiles\LocalService\AppData\Local\FontCache\*.*" 2>nul
-            echo.
-            echo [OK] Fonts applied offline. Reboot into Windows 11 now.
-            pause
-            """;
-        await File.WriteAllTextAsync(
-            Path.Combine(outputDirectory, "WinRE-Apply.cmd"),
-            winreApply.ReplaceLineEndings("\r\n"),
-            System.Text.Encoding.ASCII,
-            ct);
-
+        await WinReFontScript.WriteAsync(outputDirectory, restore: false, ct);
         return result;
+    }
+
+    private static List<GeneratedFileRecord> WriteTargets(IReadOnlyList<FontTargetEntry> targets,
+        SfntFont[][] templates, string directory, IProgress<OperationProgress>? progress, CancellationToken ct)
+    {
+        if (targets.Count == 0) return [];
+        // TTC faces built from the same template share their large glyph tables on disk.
+        long largest = templates.Max(faces => faces.Distinct().Sum(face => face.Tables.Values.Sum(table => table.LongLength)));
+        long budget = Math.Min(256L << 20, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 8);
+        int limit = Math.Min(targets.Count, Math.Min(FontFiles.WorkerLimit, Math.Max(4, Environment.ProcessorCount / 2)));
+        int workers = (int)Math.Clamp(budget / Math.Max(1, largest), 1, limit);
+        var results = new GeneratedFileRecord[targets.Count];
+        int next = 0;
+        object gate = new();
+        FontFiles.Process(workers, ct, _ =>
+        {
+            byte[] buffer = [];
+            while (true)
+            {
+                int i;
+                lock (gate)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (next == targets.Count) return;
+                    i = next++;
+                    var target = targets[i];
+                    progress?.Report(new(30 + i * 62.0 / targets.Count, "生成替换字体", $"正在生成 {target.FileName} ({target.DisplayTitle})"));
+                }
+                ct.ThrowIfCancellationRequested();
+                results[i] = WriteTarget(targets[i], templates[i], directory, ref buffer, ct);
+            }
+        });
+        return results.ToList();
+    }
+
+    private static GeneratedFileRecord WriteTarget(FontTargetEntry target, SfntFont[] templates, string directory,
+        ref byte[] buffer, CancellationToken ct)
+    {
+        bool variable = target.Action is TargetActionKind.ReplaceVariable or TargetActionKind.AddVariable;
+        bool collection = target.Action == TargetActionKind.ReplaceTtc;
+        var faces = new SfntFont[templates.Length];
+        for (int i = 0; i < faces.Length; i++)
+        {
+            faces[i] = templates[i].Clone();
+            faces[i].ApplyFaceSpec(target.Faces[i], keepVariableTables: variable);
+        }
+        int length = collection ? TtcBuilder.WriteTo(faces, ref buffer) : faces[0].WriteTo(ref buffer);
+        ReadOnlySpan<byte> bytes = buffer.AsSpan(0, length);
+        SfntFont.Validate(bytes, target.FileName);
+        ct.ThrowIfCancellationRequested();
+        File.WriteAllBytes(Path.Combine(directory, target.FileName), bytes);
+        return new GeneratedFileRecord
+        {
+            FileName = target.FileName, Kind = collection ? "ttc" : variable ? "variable" : "single",
+            Size = length, Sha256 = BigEndianIO.Sha256Hex(bytes), IsAddedFile = target.Action == TargetActionKind.AddVariable,
+            RegistryValueName = target.RegistryValueName
+        };
     }
 
     public static string MakeSafeFontFileName(string familyName, string ext)

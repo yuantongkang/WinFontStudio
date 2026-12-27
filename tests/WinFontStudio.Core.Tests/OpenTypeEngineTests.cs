@@ -10,6 +10,66 @@ namespace WinFontStudio.Core.Tests;
 public sealed class OpenTypeEngineTests
 {
     [Fact]
+    public void FamilyLookupSkipsInvalidRecordsAndMatchesOnlyWindowsFamilyNames()
+    {
+        byte[] table = NameTableEditor.Serialize([
+            new(1, 0, 0, 1, Encoding.Latin1.GetBytes("Mac Only")),
+            new(3, 1, 0x409, 1, Encoding.BigEndianUnicode.GetBytes("English")),
+            new(3, 1, 0x409, 4, Encoding.BigEndianUnicode.GetBytes("Full Name")),
+            new(3, 1, 0x804, 1, Encoding.BigEndianUnicode.GetBytes("示例 Abc"))
+        ]);
+        Assert.False(NameTableEditor.ContainsWindowsFamilyName(table, "Mac Only"));
+        Assert.False(NameTableEditor.ContainsWindowsFamilyName(table, "Full Name"));
+        Assert.True(NameTableEditor.ContainsWindowsFamilyName(table, "ENGLISH"));
+        BigEndianIO.WriteUInt16(table, 6 + 12 + 10, ushort.MaxValue);
+        Assert.False(NameTableEditor.ContainsWindowsFamilyName(table, "English"));
+        Assert.True(NameTableEditor.ContainsWindowsFamilyName(table, "示例 abc"));
+        Assert.False(NameTableEditor.ContainsWindowsFamilyName(table.AsSpan(0, 20), "English"));
+    }
+
+    [Fact]
+    public void ChecksumMatchesBigEndianWordsForEveryTailAndUnalignedStart()
+    {
+        var bytes = new byte[521];
+        new Random(1234).NextBytes(bytes);
+        for (int start = 0; start < 4; start++)
+        {
+            uint expected = 0;
+            for (int length = 0; length < 512; length++)
+            {
+                Assert.Equal(expected, BigEndianIO.ComputeTableChecksum(bytes.AsSpan(start, length)));
+                expected = unchecked(expected + ((uint)bytes[start + length] << (24 - 8 * (length % 4))));
+            }
+        }
+    }
+
+    [Fact]
+    public void ReusedBuffersClearPaddingAndKeepDistinctTablesWithEqualChecksums()
+    {
+        var first = new SfntFont();
+        first.Tables["glyf"] = [0, 0, 0, 1, 0, 0, 0, 2];
+        first.Tables["name"] = [1, 2, 3];
+        var second = first.Clone();
+        second.Tables["glyf"] = [0, 0, 0, 2, 0, 0, 0, 1];
+        Assert.Equal(BigEndianIO.ComputeTableChecksum(first.Tables["glyf"]), BigEndianIO.ComputeTableChecksum(second.Tables["glyf"]));
+
+        byte[] buffer = new byte[4096];
+        Array.Fill(buffer, (byte)0xFF);
+        int length = TtcBuilder.WriteTo([first, second], ref buffer);
+        var ttc = buffer[..length];
+        Assert.Equal(TtcBuilder.Build([first, second]), ttc);
+        Assert.Equal(first.Tables["glyf"], SfntFont.LoadFromBytes(ttc, 0).Tables["glyf"]);
+        Assert.Equal(second.Tables["glyf"], SfntFont.LoadFromBytes(ttc, 1).Tables["glyf"]);
+        int faceOffset = (int)BigEndianIO.ReadUInt32(ttc, 12);
+        int nameEntry = faceOffset + 12 + 16; // Directory order: glyf, name.
+        int nameOffset = (int)BigEndianIO.ReadUInt32(ttc, nameEntry + 8);
+        Assert.Equal(0, ttc[nameOffset + first.Tables["name"].Length]);
+        length = first.WriteTo(ref buffer);
+        Assert.Equal(first.ToBytes(), buffer[..length]);
+        Assert.Equal(0, buffer[length - 1]);
+    }
+
+    [Fact]
     public void Catalog_ProtectsSystemIconFontsAcrossAllPresets()
     {
         var catalog = SystemFontCatalog.CreateDefaultCatalog();

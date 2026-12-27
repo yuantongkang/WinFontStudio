@@ -219,21 +219,20 @@ public sealed class FontDownloadService
 
         if (mainSet.Count == 0) mainSet = candidates;
 
-        var inspected = new List<SourceFontInfo>();
-        foreach (string path in mainSet)
+        var candidatesByIndex = new SourceFontInfo?[mainSet.Count];
+        FontFiles.Process(mainSet.Count, ct, i =>
         {
-            ct.ThrowIfCancellationRequested();
             try
             {
-                var info = FontInspector.InspectFile(path);
-                inspected.Add(info);
+                candidatesByIndex[i] = FontInspector.InspectFile(mainSet[i], computeHash: mainSet.Count == 1);
             }
             catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException or OverflowException)
             {
                 // skip unreadable font files
             }
-        }
+        });
 
+        var inspected = candidatesByIndex.OfType<SourceFontInfo>().ToList();
         if (inspected.Count == 0)
         {
             throw new InvalidDataException("未找到可读取的字体文件。");
@@ -261,6 +260,21 @@ public sealed class FontDownloadService
             .OrderBy(f => f.WeightClass)
             .ToList();
 
-        return new FontBundleLoadResult(primary, additional);
+        // Reopen only the selected files. Metadata and hash must describe the same open file.
+        SourceFontInfo Complete(SourceFontInfo candidate)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (candidate.Sha256.Length != 0) return candidate;
+            var font = FontInspector.InspectFile(candidate.FilePath);
+            if (font.FamilyName != candidate.FamilyName || font.WeightClass != candidate.WeightClass ||
+                font.IsItalic != candidate.IsItalic || font.IsVariableFont != candidate.IsVariableFont ||
+                font.Coverage != candidate.Coverage || font.FileSizeBytes != candidate.FileSizeBytes)
+                throw new InvalidDataException($"字体 {candidate.FileName} 在读取过程中发生变化，请重新选择。");
+            return font;
+        }
+
+        var selected = new SourceFontInfo[additional.Count + 1];
+        FontFiles.Process(selected.Length, ct, i => selected[i] = Complete(i == 0 ? primary : additional[i - 1]));
+        return new FontBundleLoadResult(selected[0], selected[1..]);
     }
 }

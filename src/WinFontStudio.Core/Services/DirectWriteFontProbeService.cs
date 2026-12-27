@@ -10,7 +10,10 @@ public sealed record DirectWriteProbeEntry(
     string ResolvedFullPath,
     uint FaceIndex,
     int Weight,
-    string StatusText);
+    string StatusText)
+{
+    public bool HasLocalFile => Found && ResolvedFullPath != "-" && !string.IsNullOrWhiteSpace(ResolvedFullPath);
+}
 
 /// <summary>
 /// Native Windows 11 DirectWrite (dwrite.dll) probe using .NET 10 source-generated COM interop
@@ -60,7 +63,7 @@ public sealed partial class DirectWriteFontProbeService
         {
             foreach (string f in targets)
             {
-                results.Add(new DirectWriteProbeEntry(f, false, "-", "-", 0, 0, $"DWriteCreateFactory 失败 (0x{hr:X8})"));
+                results.Add(new DirectWriteProbeEntry(f, false, "-", "-", 0, 0, $"无法启动 DirectWrite（0x{hr:X8}）"));
             }
             return results;
         }
@@ -70,7 +73,7 @@ public sealed partial class DirectWriteFontProbeService
         {
             foreach (string f in targets)
             {
-                results.Add(new DirectWriteProbeEntry(f, false, "-", "-", 0, 0, $"GetSystemFontCollection 失败 (0x{hr:X8})"));
+                results.Add(new DirectWriteProbeEntry(f, false, "-", "-", 0, 0, $"无法读取系统字体列表（0x{hr:X8}）"));
             }
             return results;
         }
@@ -88,15 +91,16 @@ public sealed partial class DirectWriteFontProbeService
         try
         {
             int hr = collection.FindFamilyName(familyName, out uint index, out int exists);
-            if (hr != 0 || exists == 0)
+            if (hr != 0) return new(familyName, false, "-", "-", 0, 0, $"查找字体失败（0x{hr:X8}）");
+            if (exists == 0)
             {
-                return new DirectWriteProbeEntry(familyName, false, "-", "-", 0, 0, "系统未注册此字体族");
+                return new DirectWriteProbeEntry(familyName, false, "-", "-", 0, 0, "未注册此字体");
             }
 
             hr = collection.GetFontFamily(index, out var family);
             if (hr != 0 || family == null)
             {
-                return new DirectWriteProbeEntry(familyName, false, "-", "-", 0, 0, $"GetFontFamily 失败 (0x{hr:X8})");
+                return new DirectWriteProbeEntry(familyName, false, "-", "-", 0, 0, $"读取字体族失败（0x{hr:X8}）");
             }
 
             // Weight 400 (Normal), Stretch 5 (Normal), Style 0 (Normal)
@@ -110,7 +114,7 @@ public sealed partial class DirectWriteFontProbeService
             hr = font.CreateFontFace(out var face);
             if (hr != 0 || face == null)
             {
-                return new DirectWriteProbeEntry(familyName, true, "(无法解析文件)", "-", 0, weight, "已注册但无法创建 FontFace");
+                return new DirectWriteProbeEntry(familyName, true, "-", "-", 0, weight, "字体已注册，无法读取字形");
             }
 
             uint faceIndex = face.GetIndex();
@@ -118,7 +122,7 @@ public sealed partial class DirectWriteFontProbeService
             face.GetFiles(ref fileCount, null);
             if (fileCount == 0)
             {
-                return new DirectWriteProbeEntry(familyName, true, "(无文件)", "-", faceIndex, weight, "无关联字体文件");
+                return new DirectWriteProbeEntry(familyName, true, "-", "-", faceIndex, weight, "找不到关联的字体文件");
             }
 
             var filePtrs = new IntPtr[fileCount];
@@ -129,7 +133,7 @@ public sealed partial class DirectWriteFontProbeService
 
             if (hr != 0 || filePtrs[0] == IntPtr.Zero)
             {
-                return new DirectWriteProbeEntry(familyName, true, "(获取文件失败)", "-", faceIndex, weight, $"GetFiles 0x{hr:X8}");
+                return new DirectWriteProbeEntry(familyName, true, "-", "-", faceIndex, weight, $"读取字体文件失败（0x{hr:X8}）");
             }
 
             try
@@ -137,19 +141,19 @@ public sealed partial class DirectWriteFontProbeService
                 var fontFile = ComInterfaceMarshaller<IDWriteFontFile>.ConvertToManaged(filePtrs[0].ToPointer());
                 if (fontFile == null)
                 {
-                    return new DirectWriteProbeEntry(familyName, true, "(转换失败)", "-", faceIndex, weight, "无法包装 IDWriteFontFile");
+                    return new DirectWriteProbeEntry(familyName, true, "-", "-", faceIndex, weight, "无法读取字体文件信息");
                 }
 
                 hr = fontFile.GetReferenceKey(out IntPtr keyPtr, out uint keySize);
                 if (hr != 0)
                 {
-                    return new DirectWriteProbeEntry(familyName, true, "(无 Key)", "-", faceIndex, weight, "无法读取文件 Key");
+                    return new DirectWriteProbeEntry(familyName, true, "-", "-", faceIndex, weight, "无法读取字体文件标识");
                 }
 
                 hr = fontFile.GetLoader(out var loader);
                 if (hr != 0 || loader == null)
                 {
-                    return new DirectWriteProbeEntry(familyName, true, "(无 Loader)", "-", faceIndex, weight, "无法读取 FontFileLoader");
+                    return new DirectWriteProbeEntry(familyName, true, "-", "-", faceIndex, weight, "无法加载字体文件");
                 }
 
                 if (loader is IDWriteLocalFontFileLoader localLoader)
@@ -157,7 +161,7 @@ public sealed partial class DirectWriteFontProbeService
                     hr = localLoader.GetFilePathLengthFromKey(keyPtr, keySize, out uint len);
                     if (hr != 0 || len == 0)
                     {
-                        return new DirectWriteProbeEntry(familyName, true, "(路径为空)", "-", faceIndex, weight, "无法获取本地路径长度");
+                        return new DirectWriteProbeEntry(familyName, true, "-", "-", faceIndex, weight, "未找到本地文件路径");
                     }
 
                     var buf = new char[len + 1];
@@ -167,7 +171,7 @@ public sealed partial class DirectWriteFontProbeService
                     }
                     if (hr != 0)
                     {
-                        return new DirectWriteProbeEntry(familyName, true, "(读取路径失败)", "-", faceIndex, weight, $"GetFilePathFromKey 0x{hr:X8}");
+                        return new DirectWriteProbeEntry(familyName, true, "-", "-", faceIndex, weight, $"读取路径失败（0x{hr:X8}）");
                     }
 
                     string fullPath = new string(buf, 0, (int)len);
@@ -180,10 +184,10 @@ public sealed partial class DirectWriteFontProbeService
                         fullPath,
                         faceIndex,
                         weight,
-                        $"命中字重 {weight}");
+                        $"字重 {weight}");
                 }
 
-                return new DirectWriteProbeEntry(familyName, true, "(非本地字体)", "-", faceIndex, weight, "非本地文件加载器");
+                return new DirectWriteProbeEntry(familyName, true, "-", "-", faceIndex, weight, "字体来自其他来源，无法显示本地路径");
             }
             finally
             {
@@ -198,7 +202,7 @@ public sealed partial class DirectWriteFontProbeService
         }
         catch (Exception ex)
         {
-            return new DirectWriteProbeEntry(familyName, false, "-", "-", 0, 0, $"探测异常: {ex.Message}");
+            return new DirectWriteProbeEntry(familyName, false, "-", "-", 0, 0, $"检测失败。{ex.Message}");
         }
     }
 

@@ -13,21 +13,24 @@ public sealed class SystemVerifyService
         if (FontOperation.Read(dataRoot) is { } operation) return operation;
 
         // v0.1.6 and earlier persisted only a pointer to the snapshot.
-        var backups = new BackupRestoreService().ListBackups(dataRoot);
+        var backups = new BackupRestoreService();
         string path = Path.Combine(dataRoot, "latest-deployment.txt");
         string? id = File.Exists(path) ? File.ReadAllText(path).Trim() : null;
         if (id?.StartsWith("restore:", StringComparison.Ordinal) == true)
         {
-            var snapshot = backups.FirstOrDefault(b => b.Id == id[8..]) ?? throw new InvalidDataException("找不到上次还原使用的快照。");
+            var snapshot = backups.FindBackup(dataRoot, id[8..]) ?? throw new InvalidDataException("找不到上次还原使用的快照。");
             var files = snapshot.Originals.Select(r => new GeneratedFileRecord
             {
                 FileName = r.FileName, Kind = "还原", Sha256 = r.OriginalSha256, Size = r.OriginalSize
             }).ToList();
             return new(snapshot.Id, true, files, [], true);
         }
-        var latest = backups.FirstOrDefault(b => BackupRestoreService.IsLocalDeployment(b) &&
-            b.Status is "active" or "prepared-pending-reboot" && (id == null || b.Id == id));
-        if (latest == null && id != null) throw new InvalidDataException("找不到最近一次部署的快照。");
+        static bool IsDeployment(BackupManifest item) => BackupRestoreService.IsLocalDeployment(item) &&
+            item.Status is "active" or "prepared-pending-reboot";
+        var latest = id == null
+            ? backups.EnumerateBackups(dataRoot).Where(IsDeployment).MaxBy(m => m.CreatedAtUtc)
+            : backups.FindBackup(dataRoot, id);
+        if (id != null && (latest == null || !IsDeployment(latest))) throw new InvalidDataException("找不到最近一次部署的快照。");
         return latest == null ? null : FontOperation.ForDeployment(latest) with { Completed = true };
     }
 
@@ -40,11 +43,17 @@ public sealed class SystemVerifyService
         var queued = pending.ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (operation != null)
         {
-            foreach (var file in operation.Expected) Check(file.FileName, file.Kind, file.Sha256);
-            foreach (string name in operation.Absent) Check(name, "移除", null);
+            var expected = new VerifyItemResult[operation.Expected.Count];
+            FontFiles.Process(expected.Length, default, i =>
+            {
+                var file = operation.Expected[i];
+                expected[i] = Check(file.FileName, file.Kind, file.Sha256);
+            });
+            items.AddRange(expected);
+            foreach (string name in operation.Absent) items.Add(Check(name, "移除", null));
         }
 
-        void Check(string name, string kind, string? expected)
+        VerifyItemResult Check(string name, string kind, string? expected)
         {
             var path = Path.Combine(directory, FontFiles.RequireName(name));
             string? actual = null;
@@ -57,7 +66,7 @@ public sealed class SystemVerifyService
             string status = error ?? (queued.Contains(name) ? "待重启" : expected == null
                 ? match ? "已移除" : "仍然存在"
                 : match ? "已生效" : actual == null ? "文件缺失" : "文件已变化");
-            items.Add(new VerifyItemResult
+            return new VerifyItemResult
             {
                 FileName = name,
                 FamilyLabel = kind switch
@@ -71,7 +80,7 @@ public sealed class SystemVerifyService
                 ExistsOnDisk = actual != null, HashMatchesExpected = match,
                 StatusText = status, ActualSha256Short = actual?[..12] ?? "-",
                 ExpectedSha256Short = expected is { Length: >= 12 } ? expected[..12] : "-"
-            });
+            };
         }
 
         int pass = items.Count(i => i.HashMatchesExpected);

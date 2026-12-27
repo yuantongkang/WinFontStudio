@@ -27,12 +27,37 @@ internal sealed class IncrementalBackup
             if (!directory.Exists || !fonts.Exists || directory.LinkTarget != null || fonts.LinkTarget != null) continue;
             foreach (var record in snapshot.Originals)
             {
-                if (string.IsNullOrEmpty(record.OriginalSha256)) continue;
+                if (string.IsNullOrEmpty(record.OriginalSha256) || candidates.ContainsKey(record.OriginalSha256)) continue;
                 var candidate = new FileInfo(Path.Combine(fonts.FullName, FontFiles.RequireName(record.FileName)));
                 if (candidate.Exists && candidate.Length == record.OriginalSize && candidate.LinkTarget == null)
                     candidates.TryAdd(record.OriginalSha256, candidate.FullName);
             }
         }
+    }
+
+    internal List<BackupFileRecord> CaptureFiles(IReadOnlyList<string> names, string liveDirectory, string stagedDirectory,
+        string finalDirectory, HashSet<string> removed, IProgress<OperationProgress>? progress, CancellationToken ct)
+    {
+        var records = new BackupFileRecord?[names.Count];
+        int completed = 0;
+        FontFiles.Process(names.Count, ct, i =>
+        {
+            string name = FontFiles.RequireName(names[i]);
+            string source = Path.Combine(liveDirectory, name);
+            if (File.Exists(source))
+            {
+                var record = Capture(source, stagedDirectory, removed.Contains(name));
+                record.BackupFilePath = Path.Combine(finalDirectory, name);
+                records[i] = record;
+            }
+            if (progress == null) return;
+            lock (records)
+            {
+                completed++;
+                if (records[i] != null) progress.Report(new(10 + 70.0 * completed / names.Count, "备份字体", name));
+            }
+        });
+        return records.OfType<BackupFileRecord>().ToList();
     }
 
     public BackupFileRecord Capture(string source, string directory, bool removed)

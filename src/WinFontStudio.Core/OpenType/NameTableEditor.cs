@@ -43,6 +43,35 @@ public static class NameTableEditor
         19  // Sample text
     };
 
+    private static bool TryReadText(ReadOnlySpan<byte> table, int record, int storage, out ReadOnlySpan<byte> text)
+    {
+        int length = BigEndianIO.ReadUInt16(table, record + 8);
+        int offset = storage + BigEndianIO.ReadUInt16(table, record + 10);
+        if (offset + length > table.Length)
+        {
+            text = default;
+            return false;
+        }
+        text = table.Slice(offset, length);
+        return true;
+    }
+
+    internal static bool ContainsWindowsFamilyName(ReadOnlySpan<byte> table, string expected)
+    {
+        if (table.Length < 6) return false;
+        int count = Math.Min(BigEndianIO.ReadUInt16(table, 2), (table.Length - 6) / 12);
+        int storage = BigEndianIO.ReadUInt16(table, 4);
+        for (int i = 0; i < count; i++)
+        {
+            int record = 6 + 12 * i;
+            if (BigEndianIO.ReadUInt16(table, record) != 3 || BigEndianIO.ReadUInt16(table, record + 6) != 1) continue;
+            if (TryReadText(table, record, storage, out var text) &&
+                Encoding.BigEndianUnicode.GetString(text).Equals(expected, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
     public static List<NameRecordEntry> Parse(ReadOnlySpan<byte> tableBytes)
     {
         var records = new List<NameRecordEntry>();
@@ -60,18 +89,14 @@ public static class NameTableEditor
             ushort encodingId = BigEndianIO.ReadUInt16(tableBytes, recOff + 2);
             ushort languageId = BigEndianIO.ReadUInt16(tableBytes, recOff + 4);
             ushort nameId = BigEndianIO.ReadUInt16(tableBytes, recOff + 6);
-            ushort length = BigEndianIO.ReadUInt16(tableBytes, recOff + 8);
-            ushort offset = BigEndianIO.ReadUInt16(tableBytes, recOff + 10);
-
-            int absStart = stringOffset + offset;
-            if (absStart < 0 || absStart + length > tableBytes.Length) continue;
+            if (!TryReadText(tableBytes, recOff, stringOffset, out var text)) continue;
 
             records.Add(new NameRecordEntry(
                 platformId,
                 encodingId,
                 languageId,
                 nameId,
-                tableBytes.Slice(absStart, length).ToArray()));
+                text.ToArray()));
         }
 
         return records;

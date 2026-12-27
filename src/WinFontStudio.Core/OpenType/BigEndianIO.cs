@@ -1,4 +1,6 @@
+using System.Buffers;
 using System.Buffers.Binary;
+using System.Runtime.Intrinsics;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -64,18 +66,28 @@ public static class BigEndianIO
     public static uint ComputeTableChecksum(ReadOnlySpan<byte> data)
     {
         uint sum = 0;
-        int fullWords = data.Length / 4;
-        for (int i = 0; i < fullWords; i++)
+        if (Vector128.IsHardwareAccelerated && BitConverter.IsLittleEndian && data.Length >= 16)
         {
-            sum += BinaryPrimitives.ReadUInt32BigEndian(data.Slice(i * 4, 4));
+            // Each SFNT word is big-endian. Sum four lanes modulo 2^32, then fold them once.
+            var reverse = Vector128.Create((byte)3, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12);
+            var lanes = Vector128<uint>.Zero;
+            while (data.Length >= 16)
+            {
+                lanes += Vector128.Shuffle(Vector128.Create(data), reverse).AsUInt32();
+                data = data[16..];
+            }
+            sum = Vector128.Sum(lanes);
         }
-
-        int rem = data.Length % 4;
-        if (rem > 0)
+        while (data.Length >= 4)
+        {
+            sum += BinaryPrimitives.ReadUInt32BigEndian(data);
+            data = data[4..];
+        }
+        if (!data.IsEmpty)
         {
             Span<byte> tail = stackalloc byte[4];
             tail.Clear();
-            data.Slice(fullWords * 4, rem).CopyTo(tail);
+            data.CopyTo(tail);
             sum += BinaryPrimitives.ReadUInt32BigEndian(tail);
         }
 
@@ -84,12 +96,43 @@ public static class BigEndianIO
 
     public static int Pad4(int length) => (length + 3) & ~3;
 
+    internal static byte[] OutputBuffer(byte[] buffer, int length, bool exactSize)
+    {
+        if (buffer.Length >= length) return buffer;
+        // Names vary slightly between faces. Round worker buffers up to a 64 KiB boundary.
+        const int block = 64 * 1024;
+        int size = exactSize || length > Array.MaxLength - block ? length : (length + block - 1) & -block;
+        return GC.AllocateUninitializedArray<byte>(size);
+    }
+
+    internal static void CopyPaddedTable(byte[] table, byte[] output, int offset)
+    {
+        var destination = output.AsSpan(offset, Pad4(table.Length));
+        table.CopyTo(destination);
+        destination[table.Length..].Clear();
+    }
+
     public static string Sha256Hex(ReadOnlySpan<byte> data) =>
-        Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();
+        Convert.ToHexStringLower(SHA256.HashData(data));
+
+    internal static string HashOpenFile(FileStream stream)
+    {
+        stream.Position = 0;
+        if (stream.Length <= 4096) return Convert.ToHexStringLower(SHA256.HashData(stream));
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
+        try
+        {
+            int read;
+            while ((read = stream.Read(buffer)) > 0) hash.AppendData(buffer, 0, read);
+            return Convert.ToHexStringLower(hash.GetHashAndReset());
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer); }
+    }
 
     public static string Sha256FileHex(string path)
     {
-        using var fs = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant();
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.SequentialScan);
+        return HashOpenFile(fs);
     }
 }

@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using WinFontStudio.Core.Catalog;
 using WinFontStudio.Core.Models;
 
@@ -5,6 +6,29 @@ namespace WinFontStudio.Core.Services;
 
 internal static class FontFiles
 {
+    internal static int WorkerLimit => Math.Min(Environment.ProcessorCount, 8);
+
+    // Restrict concurrent disk access and join every worker before a staging directory can be removed.
+    internal static void Process(int count, CancellationToken ct, Action<int> work)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (count == 0) return;
+        if (count == 1)
+        {
+            work(0);
+            return;
+        }
+        try
+        {
+            Parallel.For(0, count, new ParallelOptions { MaxDegreeOfParallelism = WorkerLimit, CancellationToken = ct }, work);
+        }
+        catch (AggregateException errors)
+        {
+            // Preserve the original file error for callers and the user-facing status message.
+            ExceptionDispatchInfo.Throw(errors.InnerExceptions[0]);
+        }
+    }
+
     private static readonly Dictionary<string, FontTargetEntry> Catalog = SystemFontCatalog.CreateDefaultCatalog()
         .ToDictionary(t => t.FileName, StringComparer.OrdinalIgnoreCase);
 
