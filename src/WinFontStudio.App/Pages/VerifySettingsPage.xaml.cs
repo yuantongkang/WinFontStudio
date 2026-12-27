@@ -100,15 +100,15 @@ public sealed partial class VerifySettingsPage : Page
             ToolBanner.ShowStatus(InfoBarSeverity.Warning, "上次操作可能中断", "请检查待重启的文件和备份。");
         else if (report.PendingRenameCount > 0)
             ToolBanner.ShowStatus(InfoBarSeverity.Informational, $"{report.PendingRenameCount} 项等待重启", "重启电脑后再核验。");
-        else if (report.MissingSegoeUiItalics.Count > 0 || report.UnregisteredSegoeUiItalics.Count > 0)
+        else if (report.MissingItalics.Count > 0 || report.UnregisteredItalics.Count > 0)
         {
             var details = new List<string>();
-            if (report.MissingSegoeUiItalics.Count > 0)
-                details.Add($"缺少文件：{string.Join("、", report.MissingSegoeUiItalics)}");
-            if (report.UnregisteredSegoeUiItalics.Count > 0)
-                details.Add($"缺少注册项：{string.Join("、", report.UnregisteredSegoeUiItalics)}");
-            details.Add("若界面英文倾斜，请从本机备份的 fonts 文件夹中选中这些文件，右键选择“为所有用户安装”，再重新打开应用。");
-            ToolBanner.ShowStatus(InfoBarSeverity.Warning, "Segoe UI 斜体安装不完整", string.Join("\n", details));
+            if (report.MissingItalics.Count > 0)
+                details.Add($"缺少文件：{string.Join("、", report.MissingItalics)}");
+            if (report.UnregisteredItalics.Count > 0)
+                details.Add($"缺少注册项：{string.Join("、", report.UnregisteredItalics)}");
+            details.Add("若界面出现倾斜，请从本机备份的 fonts 文件夹中选中这些文件，右键选择“为所有用户安装”，再重新打开应用。");
+            ToolBanner.ShowStatus(InfoBarSeverity.Warning, "系统斜体安装不完整", string.Join("\n", details));
         }
         else if (report.FailedCount > 0)
             ToolBanner.ShowStatus(InfoBarSeverity.Warning, $"{report.FailedCount} 项与记录不符", "请在“文件校验”中查看详情。");

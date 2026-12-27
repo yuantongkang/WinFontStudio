@@ -32,10 +32,13 @@ internal static class FontFiles
     private static readonly Dictionary<string, FontTargetEntry> Catalog = SystemFontCatalog.CreateDefaultCatalog()
         .ToDictionary(t => t.FileName, StringComparer.OrdinalIgnoreCase);
 
-    internal static IReadOnlySet<string> SegoeUiItalics { get; } = Catalog.Values
-        .Where(entry => entry.Category == TargetCategory.ItalicCleanup &&
-                        entry.RegistryValueName?.StartsWith("Segoe UI ", StringComparison.Ordinal) == true)
+    internal static IReadOnlySet<string> NativeItalics { get; } = Catalog.Values
+        .Where(entry => entry.Category == TargetCategory.ItalicCleanup)
         .Select(entry => entry.FileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    internal static IReadOnlySet<string> SegoeUiItalics { get; } = NativeItalics
+        .Where(name => Catalog[name].RegistryValueName?.StartsWith("Segoe UI ", StringComparison.Ordinal) == true)
+        .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     internal static string RequireName(string name)
     {

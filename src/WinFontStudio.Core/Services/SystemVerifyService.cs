@@ -60,7 +60,7 @@ public sealed class SystemVerifyService
             {
                 var item = Check(name, "移除", null);
                 items.Add(item);
-                if (!operation.Restore && item.HashMatchesExpected && FontFiles.SegoeUiItalics.Contains(name))
+                if (!operation.Restore && item.HashMatchesExpected && FontFiles.NativeItalics.Contains(name))
                     missingItalics.Add(name);
             }
         }
@@ -98,20 +98,22 @@ public sealed class SystemVerifyService
         // A later replacement may no longer list the files removed by an earlier version.
         foreach (var file in originals ?? [])
         {
-            if (FontFiles.SegoeUiItalics.Contains(file.FileName) && !File.Exists(Path.Combine(directory, file.FileName)))
+            if (FontFiles.NativeItalics.Contains(file.FileName) && !File.Exists(Path.Combine(directory, file.FileName)))
                 missingItalics.Add(file.FileName);
         }
 
         // An older backup can contain the font files without their Fonts registry entries.
         var registered = registeredFiles?.Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var unregistered = registered == null ? [] : FontFiles.SegoeUiItalics
+        var unregistered = registered == null ? [] : FontFiles.NativeItalics
             .Where(name => !registered.Contains(name) && File.Exists(Path.Combine(directory, name))).ToArray();
         int pass = items.Count(i => i.HashMatchesExpected);
         return new SystemVerifyReport
         {
             LatestManifestId = operation == null ? "无" : (operation.Restore ? "还原 " : "") + operation.SnapshotId,
-            MissingSegoeUiItalics = missingItalics.ToArray(),
-            UnregisteredSegoeUiItalics = unregistered,
+            MissingItalics = missingItalics.ToArray(),
+            UnregisteredItalics = unregistered,
+            MissingSegoeUiItalics = missingItalics.Where(FontFiles.SegoeUiItalics.Contains).ToArray(),
+            UnregisteredSegoeUiItalics = unregistered.Where(FontFiles.SegoeUiItalics.Contains).ToArray(),
             OperationIncomplete = operation is { Completed: false }, TotalChecked = items.Count,
             PassedCount = pass, FailedCount = items.Count - pass, PendingRenameCount = pending.Count,
             FontCacheServiceStatus = cacheStatus, Items = items

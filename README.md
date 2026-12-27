@@ -35,7 +35,7 @@ Intel、AMD 电脑下载 x64 版，骁龙等 ARM 电脑下载 ARM64 版。双击
 
 1. 在「替换系统字体」点「下载并加载」，或拖入字体文件、ZIP 或文件夹。支持 TTF、OTF 和 TTC。加载后就能看样字。
 2. 先选预设，再打开「系统字体清单」。取消勾选可保留原字体，点「指定字体」可单独设置这一行。
-3. 回到「替换系统字体」。从 v0.1.9 起，两种预设都默认保留斜体文件。想保留原有字号，可取消勾选「6 项界面字体统一改为 9 pt 常规」。
+3. 回到「替换系统字体」。想保留原有字号，可取消勾选「6 项界面字体统一改为 9 pt 常规」。
 4. 点「备份并替换」。开始写入系统设置后无法取消。按提示保存工作并重启。若只想生成文件，改点「仅导出替换包」。
 
 **两种预设都可能影响文档排版。** 它们都选中宋体、黑体和等线。默认的全量替换还包括 Arial、Calibri 等西文字体。宋体和新宋体共用 `simsun.ttc`，取消勾选这一项就能同时保留两款字体。
@@ -59,12 +59,6 @@ Intel、AMD 电脑下载 x64 版，骁龙等 ARM 电脑下载 ARM64 版。双击
 在「验证与高级工具」里，「文件校验」核对磁盘文件与上次操作记录。「当前字体映射」显示 DirectWrite 按常规字重查询到的字体。应用还可能从缓存中选用其他字形。
 
 操作中断时，Windows 可能已经登记了部分文件。请保留备份和暂存目录。若有文件等待重启，先重启，再点「重新核验」。
-
-### 「网络和 Internet」里的英文变成了斜体
-
-1. 在「验证与高级工具」点「重新核验」。如果提示「Segoe UI 斜体安装不完整」，记下缺少文件或注册项的字体文件名。
-2. 打开 `%ProgramData%\WinFontStudio\Backups\baseline-original\fonts`，在本机首次备份中选中这些文件，右键选择「为所有用户安装」。
-3. 重新打开 Windows「设置」查看效果。升级程序只会更改今后的默认选项，已移除的文件需要手动装回。
 
 <details>
 <summary>无法进入桌面时的离线恢复</summary>
@@ -138,7 +132,7 @@ irm https://raw.githubusercontent.com/yuantongkang/WinFontStudio/main/scripts/in
 
 ## Code signing policy
 
-正式版由 [GitHub Actions](https://github.com/yuantongkang/WinFontStudio/actions/workflows/build.yml) 从版本标签构建。v0.1.9 未签名。
+正式版由 [GitHub Actions](https://github.com/yuantongkang/WinFontStudio/actions/workflows/build.yml) 从版本标签构建。v0.1.10 未签名。
 
 The signing workflow is configured for [SignPath.io](https://about.signpath.io) and the [SignPath Foundation](https://signpath.org). When enabled, signing requires manual approval.
 

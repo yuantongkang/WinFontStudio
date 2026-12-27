@@ -138,6 +138,27 @@ public sealed class OperationPlanTests : IDisposable
     }
 
     [Fact]
+    public void MissingItalicCleanupFilesAreReportedAcrossAllFamilies()
+    {
+        var snapshot = Snapshot(1, "segoeui.ttf", "before", "after");
+        string[] removedItalics =
+        [
+            "segoeuii.ttf", "segoeuiz.ttf", "seguili.ttf", "seguisli.ttf",
+            "seguisbi.ttf", "seguibli.ttf", "ariali.ttf", "arialbi.ttf",
+            "calibrii.ttf", "calibriz.ttf", "calibrili.ttf", "verdanai.ttf",
+            "verdanaz.ttf", "timesi.ttf", "timesbi.ttf"
+        ];
+        foreach (string name in removedItalics)
+            snapshot.Originals.Add(new() { FileName = name, WasRemoved = true });
+
+        var operation = FontOperation.ForDeployment(snapshot) with { Completed = true };
+        var report = SystemVerifyService.Verify(operation, root.FullName, [], "");
+
+        Assert.Equal(removedItalics.OrderBy(name => name), report.MissingItalics.OrderBy(name => name));
+        Assert.Equal(6, report.MissingSegoeUiItalics.Count);
+    }
+
+    [Fact]
     public void RestoredSegoeItalicNeedsARegistrationEvenIfTheFileMatches()
     {
         var snapshot = Snapshot(1, "seguili.ttf", "original", "original");

@@ -131,6 +131,8 @@ public sealed class VerifyItemResult
 public sealed class SystemVerifyReport
 {
     public bool OperationIncomplete { get; init; }
+    public IReadOnlyList<string> MissingItalics { get; init; } = [];
+    public IReadOnlyList<string> UnregisteredItalics { get; init; } = [];
     public IReadOnlyList<string> MissingSegoeUiItalics { get; init; } = [];
     public IReadOnlyList<string> UnregisteredSegoeUiItalics { get; init; } = [];
     public DateTimeOffset CheckedAt { get; init; } = DateTimeOffset.Now;
