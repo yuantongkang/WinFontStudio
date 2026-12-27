@@ -61,7 +61,8 @@ jobs:
             $version = $Matches[1]
             if ($version -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$') { throw '请使用有效的发布版本号。' }
           } else {
-            $version = '0.1.6'
+            $version = ([xml](Get-Content src/WinFontStudio.App/WinFontStudio.App.csproj -Raw)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+            if (-not $version) { throw '无法读取应用版本。' }
           }
           "version=$version" >> $env:GITHUB_OUTPUT
           Write-Host "App version: $version"
@@ -216,6 +217,7 @@ jobs:
         run: |
           $finalExe = "artifacts/WinFontStudio-${{ matrix.rid }}.exe"
           $info = [System.Diagnostics.FileVersionInfo]::GetVersionInfo((Resolve-Path $finalExe).Path)
+          if ($info.ProductVersion -ne '${{ steps.version.outputs.version }}') { throw '发布文件版本与预期不一致。' }
           Write-Host "ProductName=$($info.ProductName) ProductVersion=$($info.ProductVersion) FileVersion=$($info.FileVersion)"
           $exeMB = [math]::Round(((Get-Item $finalExe).Length / 1MB), 2)
           $hash = (Get-FileHash -Path $finalExe -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -252,8 +254,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${GITHUB_REF#refs/tags/}"
-          cat dist/*.sha256 > dist/SHA256SUMS.txt
-          gh release create "$TAG" dist/*.exe dist/SHA256SUMS.txt \
+          set -o pipefail
+          cat dist/WinFontStudio-win-{arm64,x64}.sha256 | tr -d '\r' > dist/SHA256SUMS.txt
+          (cd dist && sha256sum --check --strict SHA256SUMS.txt)
+          gh release create "$TAG" dist/WinFontStudio-win-{arm64,x64}.exe dist/SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" \
             --title "WinFont Studio $TAG" \
             --generate-notes

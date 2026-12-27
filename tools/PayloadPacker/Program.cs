@@ -46,20 +46,6 @@ internal static class Program
         @"^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){1,2}$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    private static readonly string[] RequiredFiles =
-    {
-        "WinFontStudio.exe",
-        "App.xbf",
-        "MainWindow.xbf",
-        "Pages/ReplacePage.xbf",
-        "Pages/TargetsPage.xbf",
-        "Pages/MetricsPage.xbf",
-        "Pages/RenderingPage.xbf",
-        "Pages/BackupPage.xbf",
-        "Pages/VerifySettingsPage.xbf",
-        "Assets/WinFontStudio.ico",
-    };
-
     private sealed record ArchiveEntry(string RelativePath, string FullPath, int Length, ulong Offset);
 
     private static int Main(string[] args)
@@ -73,11 +59,15 @@ internal static class Program
             }
 
             string output = Path.GetFullPath(args[1]);
+            string input = Path.TrimEndingDirectorySeparator(Path.GetFullPath(args[0]));
+            if (output.StartsWith(input + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("压缩包必须输出到发布目录之外。");
             string temporary = $"{output}.{Guid.NewGuid():N}.tmp";
             try
             {
-                Run(Path.GetFullPath(args[0]), temporary);
+                Run(input, temporary);
                 File.Move(temporary, output, overwrite: true);
+                Console.WriteLine($"已生成并校验：{output}");
             }
             finally { if (File.Exists(temporary)) File.Delete(temporary); }
             return 0;
@@ -96,7 +86,7 @@ internal static class Program
             throw new DirectoryNotFoundException($"Publish directory not found: {inputDir}");
         }
 
-        VerifyRequiredFiles(inputDir);
+        if (!PayloadReader.HasRequiredFiles(inputDir)) throw new InvalidDataException("发布目录缺少主程序、页面或 PRI 资源，或资源为空。");
 
         string? outputDir = Path.GetDirectoryName(outputPath);
         if (!string.IsNullOrEmpty(outputDir))
@@ -204,23 +194,6 @@ internal static class Program
             relative.Equals("Microsoft.UI.Xaml/Assets/map.html", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static void VerifyRequiredFiles(string inputDir)
-    {
-        foreach (string required in RequiredFiles)
-        {
-            if (!File.Exists(Path.Combine(inputDir, required.Replace('/', Path.DirectorySeparatorChar))))
-            {
-                throw new InvalidOperationException($"Missing required WinUI 3 asset in publish output: {required}");
-            }
-        }
-
-        if (!File.Exists(Path.Combine(inputDir, "WinFontStudio.pri")) &&
-            !File.Exists(Path.Combine(inputDir, "resources.pri")))
-        {
-            throw new InvalidOperationException($"Missing required WinUI 3 app PRI (resources.pri or WinFontStudio.pri) in {inputDir}");
-        }
-    }
-
     private static List<ArchiveEntry> BuildEntries(string inputDir)
     {
         var entries = new List<ArchiveEntry>();
@@ -243,34 +216,10 @@ internal static class Program
     private static void VerifyPayload(string payloadPath, long expectedLength, byte[] expectedHash)
     {
         using FileStream stream = File.OpenRead(payloadPath);
-        byte[] header = new byte[PayloadFormat.CompressedHeaderLength];
-        stream.ReadExactly(header);
-
-        if (!PayloadFormat.MatchesMagic(header, 0, PayloadFormat.CompressedMagic))
-        {
-            throw new InvalidOperationException("Packed payload has an invalid header.");
-        }
-
-        long uncompressedLength = BinaryPrimitives.ReadInt64LittleEndian(header.AsSpan(4, 8));
-        if (uncompressedLength != expectedLength)
-        {
-            throw new InvalidOperationException($"Packed payload size mismatch: {uncompressedLength} != {expectedLength}");
-        }
-
-        var decoder = new SevenZip.Compression.LZMA.Decoder();
-        decoder.SetDecoderProperties(header.AsSpan(12, 5).ToArray());
-
-        using var decoded = new MemoryStream(checked((int)uncompressedLength));
-        decoder.Code(stream, decoded, stream.Length - PayloadFormat.CompressedHeaderLength, uncompressedLength, null);
-        if (decoded.Length != uncompressedLength)
-        {
-            throw new InvalidOperationException("Packed payload did not round-trip to the expected length.");
-        }
-
-        byte[] buffer = decoded.GetBuffer();
-        int length = checked((int)uncompressedLength);
-        BcjX86Filter.Decode(buffer, 0, length);
-        byte[] actualHash = SHA256.HashData(buffer.AsSpan(0, length));
+        byte[] buffer = PayloadReader.Decode(stream);
+        if (buffer.Length != expectedLength) throw new InvalidDataException("应用资源解压后的大小不一致。");
+        PayloadReader.DirectoryEntries(buffer);
+        byte[] actualHash = SHA256.HashData(buffer);
         if (!CryptographicOperations.FixedTimeEquals(actualHash, expectedHash))
         {
             throw new InvalidOperationException("Packed payload round-trip hash mismatch.");

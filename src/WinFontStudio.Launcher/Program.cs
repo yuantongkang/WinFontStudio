@@ -1,9 +1,7 @@
-using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using System.Text;
 using WinFontStudio.Launcher.Compression;
 
 namespace WinFontStudio.Launcher;
@@ -22,7 +20,7 @@ internal static partial class Program
             using var payloadStream = assembly.GetManifestResourceStream(ResourceName);
             if (payloadStream == null)
             {
-                ShowError("安装包不完整：未找到内置应用资源 (payload.bin)。请重新从 Releases 下载完整版 WinFontStudio.exe。");
+                ShowError("程序文件不完整，缺少 payload.bin。请从 GitHub 发布页重新下载。");
                 return 1;
             }
 
@@ -46,7 +44,7 @@ internal static partial class Program
                 try { acquired = mutex.WaitOne(TimeSpan.FromSeconds(60)); }
                 catch (AbandonedMutexException) { acquired = true; }
                 if (!acquired) throw new TimeoutException("正在解压应用文件，请稍后重试。");
-                if (!File.Exists(readyFlag) || !File.Exists(appExe))
+                if (!File.Exists(readyFlag) || !PayloadReader.HasRequiredFiles(runtimeDir))
                 {
                     ExtractPayloadAtomically(payloadStream, runtimeDir, readyFlag);
                     CleanupOldVersions(baseRoot, buildId);
@@ -99,7 +97,7 @@ internal static partial class Program
         {
             ExtractCompressedPayload(payloadStream, tempDir);
 
-            if (!File.Exists(Path.Combine(tempDir, MainExeName))) throw new InvalidDataException("应用归档缺少主程序。");
+            if (!PayloadReader.HasRequiredFiles(tempDir)) throw new InvalidDataException("应用归档缺少主程序或界面资源。");
             File.WriteAllText(Path.Combine(tempDir, Path.GetFileName(readyFlag)), DateTimeOffset.UtcNow.ToString("O"));
             if (Directory.Exists(runtimeDir)) Directory.Delete(runtimeDir, recursive: true);
             Directory.Move(tempDir, runtimeDir);
@@ -113,107 +111,15 @@ internal static partial class Program
 
     private static void ExtractCompressedPayload(Stream payloadStream, string destinationDir)
     {
-        byte[] header = new byte[PayloadFormat.CompressedHeaderLength];
-        payloadStream.ReadExactly(header);
-        if (!PayloadFormat.MatchesMagic(header, 0, PayloadFormat.CompressedMagic))
+        byte[] data = PayloadReader.Decode(payloadStream);
+        string root = Path.GetFullPath(destinationDir) + Path.DirectorySeparatorChar;
+        foreach (var entry in PayloadReader.DirectoryEntries(data))
         {
-            throw new InvalidDataException("内置应用负载格式无效。");
-        }
-
-        long uncompressedLength = BinaryPrimitives.ReadInt64LittleEndian(header.AsSpan(4, 8));
-        if (uncompressedLength <= 0 || uncompressedLength > int.MaxValue)
-        {
-            throw new InvalidDataException("内置应用负载大小无效。");
-        }
-
-        var decoder = new SevenZip.Compression.LZMA.Decoder();
-        decoder.SetDecoderProperties(header.AsSpan(12, 5).ToArray());
-
-        using var decoded = new MemoryStream(checked((int)uncompressedLength));
-        decoder.Code(payloadStream, decoded, -1, uncompressedLength, null);
-        if (decoded.Length != uncompressedLength)
-        {
-            throw new InvalidDataException("内置应用负载解压不完整。");
-        }
-
-        byte[] blob = decoded.GetBuffer();
-        int blobLength = checked((int)uncompressedLength);
-        BcjX86Filter.Decode(blob, 0, blobLength);
-        ExtractArchive(blob, blobLength, destinationDir);
-    }
-
-    private static void ExtractArchive(byte[] blob, int blobLength, string destinationDir)
-    {
-        if (!PayloadFormat.MatchesMagic(blob, 0, PayloadFormat.ArchiveMagic))
-        {
-            throw new InvalidDataException("内置应用归档格式无效。");
-        }
-
-        int cursor = 4;
-        if (cursor + 4 > blobLength)
-        {
-            throw new InvalidDataException("内置应用归档已损坏。");
-        }
-
-        int fileCount = BinaryPrimitives.ReadInt32LittleEndian(blob.AsSpan(cursor));
-        cursor += 4;
-        if (fileCount < 0 || fileCount > 100_000)
-        {
-            throw new InvalidDataException("内置应用归档条目数量无效。");
-        }
-
-        string destRoot = Path.GetFullPath(destinationDir);
-        if (!destRoot.EndsWith(Path.DirectorySeparatorChar))
-        {
-            destRoot += Path.DirectorySeparatorChar;
-        }
-
-        for (int i = 0; i < fileCount; i++)
-        {
-            if (cursor + 2 > blobLength)
-            {
-                throw new InvalidDataException("内置应用归档已损坏。");
-            }
-
-            int pathLength = BinaryPrimitives.ReadUInt16LittleEndian(blob.AsSpan(cursor));
-            cursor += 2;
-            if (cursor + pathLength + 12 > blobLength)
-            {
-                throw new InvalidDataException("内置应用归档已损坏。");
-            }
-
-            string relativePath = Encoding.UTF8.GetString(blob, cursor, pathLength);
-            cursor += pathLength;
-            uint contentLength = BinaryPrimitives.ReadUInt32LittleEndian(blob.AsSpan(cursor));
-            cursor += 4;
-            ulong dataOffset = BinaryPrimitives.ReadUInt64LittleEndian(blob.AsSpan(cursor));
-            cursor += 8;
-
-            string normalized = relativePath.Replace('/', Path.DirectorySeparatorChar);
-            if (normalized.Length == 0 || Path.IsPathRooted(normalized))
-            {
-                throw new InvalidDataException("内置应用归档包含非法路径。");
-            }
-
-            string fullDestination = Path.GetFullPath(Path.Combine(destinationDir, normalized));
-            if (!fullDestination.StartsWith(destRoot, StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidDataException("内置应用归档包含越界路径。");
-            }
-
-            if (dataOffset > (ulong)blobLength || contentLength > (uint)(blobLength - (int)dataOffset))
-            {
-                throw new InvalidDataException("内置应用归档数据范围无效。");
-            }
-
-            string? parent = Path.GetDirectoryName(fullDestination);
-            if (!string.IsNullOrEmpty(parent))
-            {
-                Directory.CreateDirectory(parent);
-            }
-
-            using var destination = File.Create(fullDestination);
-            destination.Write(blob, checked((int)dataOffset), checked((int)contentLength));
+            string path = Path.GetFullPath(Path.Combine(root, entry.Name));
+            if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("内置应用归档包含越界路径。");
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            using var destination = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+            destination.Write(data.AsSpan(entry.Offset, entry.Length));
         }
     }
 

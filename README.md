@@ -5,8 +5,7 @@
 <h1 align="center">WinFont Studio</h1>
 
 <p align="center">
-  <strong>把你喜欢的字体，换到每天都在看的 Windows 11 里。</strong><br>
-  从开始菜单到文件资源管理器，换字体、调字号，也能随时查看备份。
+  Windows 11 系统字体工具，支持字体替换、字号调整、渲染设置和备份还原。
 </p>
 
 <p align="center">
@@ -26,35 +25,26 @@
 
 <p align="center"><i>Windows 11 实机截图 · WinFont Studio v0.1.6 · 界面文字使用 OPPO Sans 4.0</i></p>
 
-## 为什么能换得更彻底？
+## 替换范围
 
-你可能遇到过：桌面图标的字换了，打开一个对话框，里面还是微软雅黑。原因很简单，有些软件会点名要用「微软雅黑」，改默认字体对它们没用。
+默认的「全量替换」会改动 Windows 界面字体，也会替换 Arial、Calibri 等网页和文档常用的字体。只想换菜单、任务栏和对话框的字体，选「仅替换系统界面字体」。
 
-**WinFont Studio 保留软件认得的字体名，换掉它实际读取的字形。** 比如你选了 OPPO Sans 来替换微软雅黑，重启后，软件照常请求「微软雅黑」，屏幕上显示的就是 OPPO Sans 的字形。
+两种预设都能在「系统字体清单」里逐项调整。系统图标和 Emoji 已锁定。应用自带的字体、网页单独加载的字体不受影响。
 
-你可以逐项选择替换范围。系统图标和 Emoji 字体默认锁定；自带字体的应用、使用网页字体的网站可能保持原样。
-
-## 先选一种你想要的效果
-
-| 你想做什么 | 从哪里开始 |
-| :--- | :--- |
-| 想看看手机上喜欢的字体放到电脑上好不好看 | 在 **根源替换** 选一款字体，先看中英文、数字和小字号预览。只看预览不会替换系统字体。 |
-| 想换 Windows 界面，尽量少影响文档和网页 | 选 **仅替换系统界面字体**，再到 **系统字体清单** 确认哪些字体要保留。 |
-| 菜单、标题栏或桌面图标的字太小 | 直接打开 **界面字体微调**，单独调大一项，或统一调整 6 项。无需替换字体文件。 |
-| 文字看起来发细、发虚 | 打开 **渲染与平滑**，对照预览调整 ClearType、Gamma 和对比度。 |
+替换后，字体名会保留。比如用 OPPO Sans 换掉微软雅黑，Word 的字体栏里仍写着「微软雅黑」，正文显示的是 OPPO Sans 的字形。
 
 <details>
-<summary><strong>看实机截图：替换范围、字号微调、渲染设置</strong></summary>
+<summary><strong>字体清单、字号和渲染设置截图</strong></summary>
 
-**系统字体清单** · 可以单独指定某个系统字体用哪款字体替换。
+**系统字体清单**
 
 ![按分类选择替换目标，查看已选、清理和锁定数量](docs/screenshots/02-targets.png)
 
-**界面字体微调** · 标题栏、桌面图标和菜单可以设置不同的字号和粗细。
+**界面字体微调** · 只改菜单或标题栏的字号，可以在这里分项调整。
 
 ![统一设置或逐项调整界面字体、字号和字重](docs/screenshots/03-metrics.png)
 
-**渲染与平滑** · 可以从预设开始，也能逐项微调。
+**渲染与平滑** · 调整 ClearType、Gamma 和对比度。
 
 ![切换字体平滑方式、子像素排列并调整 Gamma 和对比度](docs/screenshots/04-rendering.png)
 
@@ -67,13 +57,13 @@
 > [!IMPORTANT]
 > 程序启动时需要管理员权限。替换系统字体会修改系统文件和注册表，操作异常可能影响登录或启动。第一次使用，建议先到「备份与还原」点击「建立备份」，校验通过后把 ZIP 导出到另一块磁盘。
 
-1. **挑一款字体。** 在「根源替换」点击「下载并加载」，或拖入自己的 `.ttf`、`.otf`、`.ttc`、`.zip` 或字体文件夹。先看看小字和常用汉字是否清楚、齐全。
-2. **选好范围。** 默认选中「全量替换」。第一次尝试，建议先切到「仅替换系统界面字体」。如果还想保留某款字体，到「系统字体清单」取消勾选。
-3. **点击「备份并替换」。** 程序会保存替换前的快照。进入注册表写入阶段后无法取消，请等到提示准备完成，再保存手头工作并重启电脑。
-4. **看看实际效果。** 打开开始菜单、资源管理器和常用软件。想确认某个字体是否生效，可以在「验证与高级工具」查看系统实际加载的文件。
+1. 在「替换系统字体」点「下载并加载」，或拖入字体文件（TTF、OTF、TTC）、ZIP 或文件夹。加载后可以先看预览。
+2. 选好范围，在「系统字体清单」核对勾选项。单独给某一项换字体，点该行的「指定字体」。
+3. 回到「替换系统字体」，点「备份并替换」。程序会先保存快照，开始写入系统设置后就无法取消了。
+4. 看到重启提示后，保存手头的工作并重启电脑。重启后可在「验证与高级工具」核对结果。
 
 <details>
-<summary><strong>不确定替换是否生效？查看字体映射和文件校验</strong></summary>
+<summary><strong>查看字体映射和文件校验</strong></summary>
 
 ![验证与高级工具：对比中英文示例，查看系统字体映射](docs/screenshots/06-verify.png)
 
@@ -85,13 +75,13 @@
 
 ## 备份与还原
 
-**想换回去？** 打开「备份与还原」，点「还原到原版字体」回到第一次备份的状态。只想撤销上一次替换，就选对应的历史快照，点「还原」。按提示决定是否需要重启。
+撤销上一次替换，在「备份与还原」里找到对应的快照，点「还原」。要撤销历次替换，点「还原到首次备份」。
 
-首次备份保存的是**当时电脑上的字体**。如果之前用其他工具换过字体，首次备份也会保留那些改动。
+首次备份保存的是当时电脑上的字体。此前用其他工具换过的字体也会一并保存。
 
 ![备份与还原：实机校验通过，63 个字体文件完整，另有 5 组注册表备份](docs/screenshots/05-backup.png)
 
-### 经常换字体，备份会不会越存越多？
+### 增量备份
 
 从 **v0.1.6** 开始，内容相同的字体可以共用一份磁盘空间。用 56 个真实字体文件在 Windows 11 的 NTFS 临时目录中测试，结果如下：
 
@@ -104,7 +94,7 @@
 还原也会跳过内容相同的注册表分支。全部一致时，不清缓存，也不要求重启。
 
 <details>
-<summary><strong>为什么文件数量没变？旧备份还能用吗？</strong></summary>
+<summary><strong>快照、ZIP 导出与离线恢复</strong></summary>
 
 NTFS 硬链接让不同快照各自保留完整的文件列表，同时共享相同的内容。删除一份快照不会让其他快照丢失字体。**请勿手动编辑备份文件**，修改共享内容会影响引用它的快照。
 
@@ -123,7 +113,7 @@ NTFS 硬链接让不同快照各自保留完整的文件列表，同时共享相
 程序从 GitHub 官方 API 或该版本的 `SHA256SUMS.txt` 获取校验值。校验通过后，新版会保存到 `%USERPROFILE%\Downloads`。关闭旧版，再打开新下载的 EXE 即可。程序不会自动运行新版或覆盖旧版。
 
 <details>
-<summary><strong>首次下载慢？用 PowerShell 自动选择架构和下载线路</strong></summary>
+<summary><strong>用 PowerShell 下载并启动</strong></summary>
 
 先查看[安装脚本](scripts/install.ps1)，确认来源和内容可信后，在 PowerShell 运行：
 
@@ -150,9 +140,9 @@ Get-FileHash .\WinFontStudio-win-x64.exe -Algorithm SHA256
 
 ## 常见问题
 
-**想先试试，不改系统文件，可以吗？**
+**如何只预览或导出？**
 
-可以。加载字体后直接看预览，或选「仅导出替换包」。导出本身不会应用替换包。
+加载字体后就能看预览。点「仅导出替换包」可保存生成的文件，这两步都不会改动系统字体。
 
 **下载的字体可以商用吗？**
 
@@ -162,7 +152,7 @@ Get-FileHash .\WinFontStudio-win-x64.exe -Algorithm SHA256
 
 先还原想保留的字体状态，按提示重启并检查结果，再删除下载的 EXE 和 `%LOCALAPPDATA%\WinFontStudio`。删除程序不会撤销已应用的修改。备份保存在 `%ProgramData%\WinFontStudio\Backups`，建议保留一份已校验的副本。
 
-还有问题？欢迎[提交 Issue](https://github.com/yuantongkang/WinFontStudio/issues/new)，附上 Windows 版本、软件版本、字体名称和复现步骤。截图前请遮住个人信息。
+[提交 Issue](https://github.com/yuantongkang/WinFontStudio/issues/new) 时请附上 Windows 版本、软件版本、字体名称和复现步骤。截图前请遮住个人信息。
 
 ## 技术原理
 
@@ -190,7 +180,7 @@ Get-FileHash .\WinFontStudio-win-x64.exe -Algorithm SHA256
 
 ## Code signing policy
 
-正式版由 [GitHub Actions](https://github.com/yuantongkang/WinFontStudio/actions/workflows/build.yml) 从版本标签构建。**v0.1.6 未启用 SignPath 签名**。具体版本的签名状态请以该版本的构建记录和文件数字签名为准。
+正式版由 [GitHub Actions](https://github.com/yuantongkang/WinFontStudio/actions/workflows/build.yml) 从版本标签构建。**v0.1.7 未启用 SignPath 签名**。具体版本的签名状态请以该版本的构建记录和文件数字签名为准。
 
 The signing workflow is configured for [SignPath.io](https://about.signpath.io) and the [SignPath Foundation](https://signpath.org). When enabled, signing requires manual approval.
 
