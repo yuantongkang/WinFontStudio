@@ -102,6 +102,7 @@ public sealed class RegistryFontService
 
         foreach (var (name, file) in addValues)
         {
+            if (string.Equals(key.GetValue(name) as string, file, StringComparison.OrdinalIgnoreCase)) continue;
             key.SetValue(name, file, RegistryValueKind.String);
         }
 
@@ -115,8 +116,8 @@ public sealed class RegistryFontService
         var nameSet = new HashSet<string>(addedValueNames, StringComparer.OrdinalIgnoreCase);
         var fileSet = new HashSet<string>(addedFileNames, StringComparer.OrdinalIgnoreCase);
 
-        using var key = Registry.LocalMachine.OpenSubKey(FontsKeyPath, writable: true);
-        if (key == null) return;
+        using var key = Registry.LocalMachine.OpenSubKey(FontsKeyPath, writable: true)
+            ?? throw new UnauthorizedAccessException("无法打开字体注册表，已停止清理新增字体。");
 
         foreach (string valName in key.GetValueNames().ToList())
         {
@@ -155,14 +156,18 @@ public sealed class RegistryFontService
             if (key.GetValue(chainName) is not string[] existing || existing.Length == 0)
                 continue;
 
-            var list = existing.Where(line => !line.StartsWith(entry, StringComparison.OrdinalIgnoreCase)).ToList();
-            list.Insert(0, entry);
-            key.SetValue(chainName, list.ToArray(), RegistryValueKind.MultiString);
+            var list = PrependChain(existing, entry);
+            if (existing.SequenceEqual(list, StringComparer.OrdinalIgnoreCase)) continue;
+            key.SetValue(chainName, list, RegistryValueKind.MultiString);
             updated++;
         }
 
         return updated;
     }
+
+    internal static string[] PrependChain(string[] existing, string entry) => existing
+        .Where(line => !line.Equals(entry, StringComparison.OrdinalIgnoreCase))
+        .Prepend(entry).ToArray();
 
     public void UpdateFontSubstitutes(string primaryFamilyName)
     {
@@ -171,8 +176,9 @@ public sealed class RegistryFontService
         using var key = Registry.LocalMachine.OpenSubKey(FontSubstitutesKeyPath, writable: true);
         if (key == null) return;
 
-        key.SetValue("MS Shell Dlg", primaryFamilyName, RegistryValueKind.String);
-        key.SetValue("MS Shell Dlg 2", primaryFamilyName, RegistryValueKind.String);
+        foreach (string name in new[] { "MS Shell Dlg", "MS Shell Dlg 2" })
+            if (!string.Equals(key.GetValue(name) as string, primaryFamilyName, StringComparison.OrdinalIgnoreCase))
+                key.SetValue(name, primaryFamilyName, RegistryValueKind.String);
     }
 
     public string[] ReadPendingFileRenameOperations()
@@ -182,21 +188,28 @@ public sealed class RegistryFontService
         return key?.GetValue("PendingFileRenameOperations") as string[] ?? Array.Empty<string>();
     }
 
-    internal int PendingFontMoveCount()
+    internal List<string> PendingFontMoves() => ParseFontMoves(ReadPendingFileRenameOperations(), AclAndCacheService.WindowsFontsDir);
+
+    internal static List<string> ParseFontMoves(string[] paths, string directory)
     {
-        var paths = ReadPendingFileRenameOperations();
-        string prefix = AclAndCacheService.WindowsFontsDir + "\\";
-        bool IsFont(string path) => path.TrimStart('!').Replace(@"\??\", "", StringComparison.Ordinal)
-            .StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
-        int count = 0;
+        string prefix = directory.TrimEnd('\\') + "\\";
+        string? Name(string path)
+        {
+            string normalized = path.TrimStart('!').Replace(@"\??\", "", StringComparison.Ordinal);
+            return normalized.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? normalized[prefix.Length..] : null;
+        }
+        var names = new List<string>();
         for (int i = 0; i < paths.Length; i += 2)
-            if (IsFont(paths[i]) || (i + 1 < paths.Length && IsFont(paths[i + 1]))) count++;
-        return count;
+        {
+            string? name = (i + 1 < paths.Length ? Name(paths[i + 1]) : null) ?? Name(paths[i]);
+            if (name != null) names.Add(name);
+        }
+        return names;
     }
 
     internal void EnsureNoPendingFontMoves()
     {
-        if (PendingFontMoveCount() != 0)
+        if (PendingFontMoves().Count != 0)
             throw new InvalidOperationException("已有系统字体变更等待生效，请重启并核验后再操作。");
     }
 

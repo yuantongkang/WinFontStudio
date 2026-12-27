@@ -14,32 +14,24 @@ public sealed class RenderingTuningService
         var snap = new RenderingSettingsSnapshot();
         if (!OperatingSystem.IsWindows()) return snap;
 
-        uint enabled = 1;
-        if (WindowsInterop.SystemParametersInfoW(WindowsInterop.SPI_GETFONTSMOOTHING, 0, ref enabled, 0))
-            snap.FontSmoothingEnabled = enabled != 0;
-
-        uint type = 2;
-        if (WindowsInterop.SystemParametersInfoW(WindowsInterop.SPI_GETFONTSMOOTHINGTYPE, 0, ref type, 0))
-            snap.FontSmoothingType = (int)type;
-
-        uint orient = 1;
-        if (WindowsInterop.SystemParametersInfoW(WindowsInterop.SPI_GETFONTSMOOTHINGORIENTATION, 0, ref orient, 0))
-            snap.FontSmoothingOrientation = (int)orient;
-
-        uint gamma = 1400;
-        if (WindowsInterop.SystemParametersInfoW(WindowsInterop.SPI_GETFONTSMOOTHINGCONTRAST, 0, ref gamma, 0))
-            snap.FontSmoothingGamma = (int)gamma;
-
-        try
+        static int ReadSetting(uint action, string name)
         {
-            using var display1 = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Avalon.Graphics\DISPLAY1");
-            if (display1 != null)
-            {
-                snap.ClearTypeLevel = Convert.ToInt32(display1.GetValue("ClearTypeLevel", 100));
-                snap.EnhancedContrastLevel = Convert.ToInt32(display1.GetValue("EnhancedContrastLevel", 50));
-            }
+            uint value = 0;
+            if (!WindowsInterop.SystemParametersInfoW(action, 0, ref value, 0))
+                throw new InvalidOperationException($"无法读取{name}（Win32={System.Runtime.InteropServices.Marshal.GetLastWin32Error()}）。");
+            return (int)value;
         }
-        catch { /* ignore */ }
+
+        snap.FontSmoothingEnabled = ReadSetting(WindowsInterop.SPI_GETFONTSMOOTHING, "字体平滑状态") != 0;
+        snap.FontSmoothingType = ReadSetting(WindowsInterop.SPI_GETFONTSMOOTHINGTYPE, "平滑模式");
+        snap.FontSmoothingOrientation = ReadSetting(WindowsInterop.SPI_GETFONTSMOOTHINGORIENTATION, "子像素排列");
+        snap.FontSmoothingGamma = ReadSetting(WindowsInterop.SPI_GETFONTSMOOTHINGCONTRAST, "Gamma");
+        using var display1 = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Avalon.Graphics\DISPLAY1");
+        if (display1 != null)
+        {
+            snap.ClearTypeLevel = Convert.ToInt32(display1.GetValue("ClearTypeLevel", 100));
+            snap.EnhancedContrastLevel = Convert.ToInt32(display1.GetValue("EnhancedContrastLevel", 50));
+        }
 
         DetectMacType(snap);
         return snap;
@@ -60,11 +52,11 @@ public sealed class RenderingTuningService
         Set(WindowsInterop.SPI_SETFONTSMOOTHINGORIENTATION, 0, Math.Clamp(settings.FontSmoothingOrientation, 0, 1));
         Set(WindowsInterop.SPI_SETFONTSMOOTHINGCONTRAST, 0, Math.Clamp(settings.FontSmoothingGamma, 1000, 2200));
 
-        for (int i = 1; i <= 4; i++)
+        using var graphics = Registry.CurrentUser.CreateSubKey(@"SOFTWARE\Microsoft\Avalon.Graphics")
+            ?? throw new InvalidOperationException("无法打开当前用户的字体渲染设置。");
+        foreach (string display in DisplayKeys(graphics.GetSubKeyNames()))
         {
-            string subKey = $@"SOFTWARE\Microsoft\Avalon.Graphics\DISPLAY{i}";
-            using var key = Registry.CurrentUser.CreateSubKey(subKey);
-            if (key == null) continue;
+            using var key = graphics.CreateSubKey(display) ?? throw new InvalidOperationException($"无法更新 {display} 的字体渲染设置。");
             key.SetValue("ClearTypeLevel", Math.Clamp(settings.ClearTypeLevel, 0, 100), RegistryValueKind.DWord);
             key.SetValue("EnhancedContrastLevel", Math.Clamp(settings.EnhancedContrastLevel, 0, 100), RegistryValueKind.DWord);
             key.SetValue("GammaLevel", Math.Clamp(settings.FontSmoothingGamma, 1000, 2200), RegistryValueKind.DWord);
@@ -73,6 +65,10 @@ public sealed class RenderingTuningService
 
         WindowsInterop.BroadcastSettingsChanged();
     }
+
+    internal static IEnumerable<string> DisplayKeys(IEnumerable<string> names) => names
+        .Where(n => n.StartsWith("DISPLAY", StringComparison.OrdinalIgnoreCase) && n.Length > 7 && n[7..].All(char.IsAsciiDigit))
+        .Prepend("DISPLAY1").Distinct(StringComparer.OrdinalIgnoreCase);
 
     public static RenderingSettingsSnapshot CreatePresetCrispMacLike() => new()
     {

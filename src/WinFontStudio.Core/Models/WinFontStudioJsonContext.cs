@@ -9,3 +9,6 @@ namespace WinFontStudio.Core.Models;
 public partial class WinFontStudioJsonContext : JsonSerializerContext
 {
 }
+
+[JsonSerializable(typeof(FontOperation))]
+internal partial class OperationJsonContext : JsonSerializerContext;

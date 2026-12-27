@@ -24,15 +24,10 @@ public sealed class WindowMetricsService
         };
         if (!WindowsInterop.SystemParametersInfoW(WindowsInterop.SPI_GETNONCLIENTMETRICS, (uint)ncm.cbSize, ref ncm, 0))
         {
-            return CreateWindows11Defaults(dpi);
+            throw new InvalidOperationException($"无法读取当前窗口字体 (Win32={Marshal.GetLastWin32Error()})。");
         }
 
-        var iconLf = new WindowsInterop.LOGFONTW();
-        WindowsInterop.SystemParametersInfoW(
-            WindowsInterop.SPI_GETICONTITLELOGFONT,
-            (uint)Marshal.SizeOf<WindowsInterop.LOGFONTW>(),
-            ref iconLf,
-            0);
+        var iconLf = ReadIconFont();
 
         return new WindowMetricsSnapshot
         {
@@ -49,9 +44,23 @@ public sealed class WindowMetricsService
         };
     }
 
+    private static WindowsInterop.LOGFONTW ReadIconFont()
+    {
+        var font = new WindowsInterop.LOGFONTW();
+        if (!WindowsInterop.SystemParametersInfoW(WindowsInterop.SPI_GETICONTITLELOGFONT,
+                (uint)Marshal.SizeOf<WindowsInterop.LOGFONTW>(), ref font, 0))
+            throw new InvalidOperationException($"无法读取桌面图标字体 (Win32={Marshal.GetLastWin32Error()})。");
+        return font;
+    }
+
     public void Apply(WindowMetricsSnapshot snapshot)
     {
-        if (!OperatingSystem.IsWindows()) return;
+        foreach (var item in snapshot.Items)
+        {
+            if (string.IsNullOrWhiteSpace(item.FontFamily) || item.FontFamily.Length > 31 || item.FontFamily.Any(char.IsControl))
+                throw new ArgumentException($"{item.Label}的字体名需要为 1 至 31 个字符。");
+        }
+        if (!OperatingSystem.IsWindows() || snapshot.Items.Count == 0) return;
 
         int dpi = snapshot.Dpi > 0 ? snapshot.Dpi : WindowsInterop.SafeGetSystemDpi();
         var byKey = snapshot.Items.ToDictionary(i => i.Key, StringComparer.OrdinalIgnoreCase);
@@ -63,6 +72,9 @@ public sealed class WindowMetricsService
         if (!WindowsInterop.SystemParametersInfoW(WindowsInterop.SPI_GETNONCLIENTMETRICS, (uint)ncm.cbSize, ref ncm, 0))
             throw new InvalidOperationException($"读取 NONCLIENTMETRICS 失败 (Win32={Marshal.GetLastWin32Error()})。");
 
+        var original = ncm;
+        var iconLf = byKey.TryGetValue("IconFont", out var icon) ? ReadIconFont() : default;
+        bool changeWindows = byKey.Count > (icon == null ? 0 : 1);
         if (byKey.TryGetValue("CaptionFont", out var cap)) ncm.lfCaptionFont = PatchLogFont(ncm.lfCaptionFont, cap, dpi);
         if (byKey.TryGetValue("MenuFont", out var menu)) ncm.lfMenuFont = PatchLogFont(ncm.lfMenuFont, menu, dpi);
         if (byKey.TryGetValue("MessageFont", out var msg)) ncm.lfMessageFont = PatchLogFont(ncm.lfMessageFont, msg, dpi);
@@ -70,17 +82,11 @@ public sealed class WindowMetricsService
         if (byKey.TryGetValue("StatusFont", out var status)) ncm.lfStatusFont = PatchLogFont(ncm.lfStatusFont, status, dpi);
 
         uint flags = WindowsInterop.SPIF_UPDATEINIFILE | WindowsInterop.SPIF_SENDCHANGE;
-        if (!WindowsInterop.SystemParametersInfoW(WindowsInterop.SPI_SETNONCLIENTMETRICS, (uint)ncm.cbSize, ref ncm, flags))
+        if (changeWindows && !WindowsInterop.SystemParametersInfoW(WindowsInterop.SPI_SETNONCLIENTMETRICS, (uint)ncm.cbSize, ref ncm, flags))
             throw new InvalidOperationException($"写入 NONCLIENTMETRICS 失败 (Win32={Marshal.GetLastWin32Error()})。");
 
-        if (byKey.TryGetValue("IconFont", out var icon))
+        if (icon != null)
         {
-            var iconLf = new WindowsInterop.LOGFONTW();
-            WindowsInterop.SystemParametersInfoW(
-                WindowsInterop.SPI_GETICONTITLELOGFONT,
-                (uint)Marshal.SizeOf<WindowsInterop.LOGFONTW>(),
-                ref iconLf,
-                0);
             iconLf = PatchLogFont(iconLf, icon, dpi);
             if (!WindowsInterop.SystemParametersInfoW(
                 WindowsInterop.SPI_SETICONTITLELOGFONT,
@@ -88,7 +94,11 @@ public sealed class WindowMetricsService
                 ref iconLf,
                 flags))
             {
-                throw new InvalidOperationException($"写入 IconTitleLogFont 失败 (Win32={Marshal.GetLastWin32Error()})。");
+                int error = Marshal.GetLastWin32Error();
+                if (changeWindows && !WindowsInterop.SystemParametersInfoW(WindowsInterop.SPI_SETNONCLIENTMETRICS,
+                        (uint)original.cbSize, ref original, flags))
+                    throw new InvalidOperationException($"桌面图标字体写入失败 (Win32={error})，窗口字体回滚也未完成，请重新读取设置。");
+                throw new InvalidOperationException($"写入桌面图标字体失败 (Win32={error})。");
             }
         }
 
@@ -98,6 +108,8 @@ public sealed class WindowMetricsService
     public void ApplyUniformFont(string fontFamily, int sizePt = 9, int weight = 400)
     {
         var snap = ReadCurrent();
+        snap.Items.RemoveAll(item => string.Equals(item.FontFamily, fontFamily, StringComparison.OrdinalIgnoreCase) &&
+            item.FontSizePt == sizePt && item.FontWeight == weight && !item.IsItalic);
         foreach (var item in snap.Items)
         {
             item.FontFamily = fontFamily;
@@ -140,12 +152,11 @@ public sealed class WindowMetricsService
 
     private static WindowsInterop.LOGFONTW PatchLogFont(WindowsInterop.LOGFONTW existing, WindowMetricFontItem item, int dpi)
     {
-        existing.lfFaceName = item.FontFamily.Length > 31 ? item.FontFamily[..31] : item.FontFamily;
+        existing.lfFaceName = item.FontFamily;
         existing.lfHeight = -(int)Math.Round(Math.Clamp(item.FontSizePt, 6, 36) * dpi / 72.0);
         existing.lfWeight = Math.Clamp(item.FontWeight, 100, 900);
         existing.lfItalic = (byte)(item.IsItalic ? 1 : 0);
-        existing.lfCharSet = 1; // DEFAULT_CHARSET
-        existing.lfQuality = 5; // CLEARTYPE_QUALITY
+        existing.lfCharSet = item.CharSet;
         return existing;
     }
 }

@@ -10,10 +10,14 @@ public sealed record FontBundleLoadResult(
 
 public sealed class FontDownloadService
 {
-    private static readonly HttpClient Http = new()
+    private static readonly HttpClient Shared = new()
     {
         Timeout = TimeSpan.FromMinutes(10)
     };
+    private readonly HttpClient _http;
+
+    public FontDownloadService() : this(Shared) { }
+    internal FontDownloadService(HttpClient client) => _http = client;
 
     public async Task<FontBundleLoadResult> DownloadPresetAsync(
         OnlineFontPreset preset,
@@ -34,21 +38,15 @@ public sealed class FontDownloadService
         CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        string folder = Path.Combine(destinationFolder, Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(folder);
-        try
-        {
-            return await DownloadAsync(url, folder, referer, preferredPathHint, progress, ct).ConfigureAwait(false);
-        }
-        catch
-        {
-            try { Directory.Delete(folder, recursive: true); }
-            catch (IOException) { /* 保留原始下载错误。 */ }
-            throw;
-        }
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
+            throw new ArgumentException("请选择 HTTP 或 HTTPS 字体链接。", nameof(url));
+        using var work = new WorkingDirectory(destinationFolder);
+        var bundle = await DownloadAsync(url, work.DirectoryPath, referer, preferredPathHint, progress, ct).ConfigureAwait(false);
+        work.Retain();
+        return bundle;
     }
 
-    private static async Task<FontBundleLoadResult> DownloadAsync(string url, string destinationFolder,
+    private async Task<FontBundleLoadResult> DownloadAsync(string url, string destinationFolder,
         string? referer, string? preferredPathHint, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
         using var req = new HttpRequestMessage(HttpMethod.Get, url);
@@ -58,20 +56,22 @@ public sealed class FontDownloadService
             req.Headers.Referrer = new Uri(referer);
         }
 
-        progress?.Report(new OperationProgress(5, "下载字体", $"正在连接 {req.RequestUri?.Host} ..."));
+        progress?.Report(new OperationProgress(0, "下载字体", $"正在连接 {req.RequestUri?.Host}…"));
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(Http.Timeout);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
         ct = timeout.Token;
-        using var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         resp.EnsureSuccessStatusCode();
 
         long totalBytes = resp.Content.Headers.ContentLength ?? -1;
         const long maxBytes = 1024L * 1024 * 1024;
         if (totalBytes > maxBytes) throw new InvalidDataException("字体下载大小超过 1 GiB。");
+        if (totalBytes == 0 || resp.Content.Headers.ContentType?.MediaType == "text/html")
+            throw new InvalidDataException("链接返回了空文件或网页，请使用字体下载直链。");
         string downloadPath = Path.Combine(destinationFolder, "download.part");
 
         await using (var src = await resp.Content.ReadAsStreamAsync(ct))
-        await using (var dst = File.Create(downloadPath))
+        await using (var dst = new FileStream(downloadPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, true))
         {
             byte[] buffer = new byte[81920];
             long received = 0;
@@ -79,6 +79,7 @@ public sealed class FontDownloadService
             int read;
             while ((read = await src.ReadAsync(buffer, ct)) > 0)
             {
+                timeout.CancelAfter(TimeSpan.FromSeconds(30));
                 received += read;
                 if (received > maxBytes) throw new InvalidDataException("字体下载大小超过 1 GiB。");
                 await dst.WriteAsync(buffer.AsMemory(0, read), ct);
@@ -86,16 +87,19 @@ public sealed class FontDownloadService
                 if (now - lastReportTick >= 150 || (totalBytes > 0 && received >= totalBytes))
                 {
                     lastReportTick = now;
-                    double pct = totalBytes > 0 ? 5 + (received * 75.0 / totalBytes) : 45;
+                    double pct = totalBytes > 0 ? 5 + (received * 75.0 / totalBytes) : 0;
                     string sizeText = totalBytes > 0
                         ? $"{received / (1024.0 * 1024.0):F1} / {totalBytes / (1024.0 * 1024.0):F1} MB"
                         : $"{received / (1024.0 * 1024.0):F1} MB";
                     progress?.Report(new OperationProgress(pct, "下载字体", $"已下载 {sizeText}"));
                 }
             }
+            if (received < 4 || totalBytes >= 0 && received != totalBytes)
+                throw new InvalidDataException("字体下载不完整，请重新下载。");
         }
 
-        progress?.Report(new OperationProgress(85, "读取字体", "正在读取字体文件..."));
+        timeout.CancelAfter(Timeout.InfiniteTimeSpan);
+        progress?.Report(new OperationProgress(85, "读取字体", "正在检查文件格式…"));
         byte[] header = new byte[4];
         using (var file = File.OpenRead(downloadPath)) file.ReadExactly(header);
         string extension = BigEndianIO.ReadTag(header, 0) switch
@@ -111,7 +115,7 @@ public sealed class FontDownloadService
         var bundle = await Task.Run(() => LoadFromPathOrZip(path, Path.Combine(destinationFolder, "extracted"), preferredPathHint, ct), ct);
         if (extension == ".zip") File.Delete(path);
         progress?.Report(new OperationProgress(100, "加载完成",
-            $"已加载 {bundle.PrimaryFont.FamilyName}（{bundle.AdditionalWeights.Count + 1} 个字重）"));
+            $"已加载 {bundle.PrimaryFont.FamilyName}"));
         return bundle;
     }
 
@@ -126,31 +130,38 @@ public sealed class FontDownloadService
         string ext = Path.GetExtension(inputPath).ToLowerInvariant();
         if (ext == ".zip")
         {
-            string dir = Path.Combine(extractDir, Guid.NewGuid().ToString("N"));
-            try
+            using var extracted = new WorkingDirectory(extractDir);
+            string dir = extracted.DirectoryPath;
+            using (var archive = ZipFile.OpenRead(inputPath))
             {
-                using var archive = ZipFile.OpenRead(inputPath);
-                Directory.CreateDirectory(dir);
                 long size = 0;
+                int count = 0;
+                byte[] buffer = new byte[65536];
                 foreach (var entry in archive.Entries)
                 {
                     ct.ThrowIfCancellationRequested();
                     if (Path.GetExtension(entry.Name).ToLowerInvariant() is not (".ttf" or ".ttc" or ".otf")) continue;
-                    if (entry.Length > 512L * 1024 * 1024 || (size += entry.Length) > 2L * 1024 * 1024 * 1024)
+                    if (++count > 2048 || entry.Length > 512L * 1024 * 1024 || (size += entry.Length) > 2L * 1024 * 1024 * 1024)
                         throw new InvalidDataException("字体压缩包展开后过大。");
                     string path = Path.GetFullPath(Path.Combine(dir, entry.FullName));
                     if (!path.StartsWith(Path.GetFullPath(dir) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
                         throw new InvalidDataException("压缩包内的字体路径无效。");
                     Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                    entry.ExtractToFile(path);
+                    using var source = entry.Open();
+                    using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                    int read;
+                    while ((read = source.Read(buffer)) != 0)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        if (output.Position + read > entry.Length) throw new InvalidDataException("字体文件与压缩包目录大小不符。");
+                        output.Write(buffer, 0, read);
+                    }
+                    if (output.Length != entry.Length) throw new InvalidDataException("字体文件解压不完整。");
                 }
-                return LoadFromDirectory(dir, preferredPathHint, ct);
             }
-            catch
-            {
-                if (Directory.Exists(dir)) Directory.Delete(dir, true);
-                throw;
-            }
+            var result = LoadFromDirectory(dir, preferredPathHint, ct);
+            extracted.Retain();
+            return result;
         }
 
         var single = FontInspector.InspectFile(inputPath);
@@ -159,11 +170,16 @@ public sealed class FontDownloadService
 
     public static FontBundleLoadResult LoadFromDirectory(string directory, string? preferredPathHint = null, CancellationToken ct = default)
     {
-        var allFontPaths = Directory.EnumerateFiles(directory, "*.*", SearchOption.AllDirectories)
-            .Where(f => !f.Contains("__MACOSX", StringComparison.OrdinalIgnoreCase)
-                        && !Path.GetFileName(f).StartsWith("._", StringComparison.Ordinal))
-            .Where(f => Path.GetExtension(f).ToLowerInvariant() is ".ttf" or ".otf" or ".ttc")
-            .Order(StringComparer.Ordinal).ToList();
+        ct.ThrowIfCancellationRequested();
+        var allFontPaths = new List<string>();
+        var options = new EnumerationOptions
+            { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true };
+        foreach (string file in Directory.EnumerateFiles(directory, "*", options))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (file.Contains("__MACOSX", StringComparison.OrdinalIgnoreCase) || Path.GetFileName(file).StartsWith("._", StringComparison.Ordinal)) continue;
+            if (Path.GetExtension(file).ToLowerInvariant() is ".ttf" or ".otf" or ".ttc") allFontPaths.Add(file);
+        }
 
         if (allFontPaths.Count == 0)
             throw new InvalidDataException("目录或压缩包中未找到 .ttf / .otf / .ttc 字体文件。");
@@ -178,6 +194,15 @@ public sealed class FontDownloadService
             if (hinted.Count > 0) candidates = hinted;
         }
 
+        return LoadFromFiles(candidates, ct);
+    }
+
+    public static FontBundleLoadResult LoadFromFiles(IEnumerable<string> paths, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        var candidates = paths.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal).ToList();
+        if (candidates.Any(p => Path.GetExtension(p).ToLowerInvariant() is not (".ttf" or ".ttc" or ".otf")))
+            throw new InvalidDataException("同时拖入多个文件时，请只选择字体文件。文件夹或 ZIP 请单独拖入。");
         // Filter out Condensed / Narrow / L3 / TC / Arabic / Latin-only when SC/main exists
         var mainSet = candidates
             .Where(p =>
@@ -226,6 +251,7 @@ public sealed class FontDownloadService
         // Additional static weights from the same family (e.g. HarmonyOS Sans SC Thin/Light/Regular/Medium/Bold/Black)
         var additional = inspected
             .Where(f => !string.Equals(f.FilePath, primary.FilePath, StringComparison.OrdinalIgnoreCase)
+                        && (primary.IsVariableFont || f.WeightClass != primary.WeightClass)
                         && string.Equals(f.FamilyName, primary.FamilyName, StringComparison.OrdinalIgnoreCase)
                         && (!primary.Coverage.SupportsSimplifiedChinese || f.Coverage.SupportsSimplifiedChinese)
                         && !f.IsVariableFont

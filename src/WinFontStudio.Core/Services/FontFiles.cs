@@ -14,6 +14,10 @@ internal static class FontFiles
             name.Any(char.IsControl) || Path.GetExtension(name).ToLowerInvariant() is not (".ttf" or ".ttc" or ".otf") ||
             Catalog.TryGetValue(name, out var entry) && entry.IsProtected)
             throw new InvalidDataException($"字体文件名无效或受保护：{name}");
+        string stem = name.Split('.')[0].TrimEnd().ToUpperInvariant();
+        if (stem.Length == 0 || name.Length > 255 || stem is "CON" or "PRN" or "AUX" or "NUL" ||
+            stem.Length == 4 && stem[3] is >= '1' and <= '9' && stem[..3] is "COM" or "LPT")
+            throw new InvalidDataException($"Windows 不支持这个字体文件名：{name}");
         return name;
     }
 

@@ -171,40 +171,40 @@ public static class FontInspector
             }
             else if (chosenFormat == 4 && chosenOffset + 14 <= cmap.Length)
             {
-                int segCount = BigEndianIO.ReadUInt16(cmap, chosenOffset + 6) / 2;
+                int length = BigEndianIO.ReadUInt16(cmap, chosenOffset + 2);
+                int countX2 = BigEndianIO.ReadUInt16(cmap, chosenOffset + 6);
+                int segCount = countX2 / 2;
+                if (length > cmap.Length - chosenOffset || segCount == 0 || countX2 % 2 != 0 || length < 16 + segCount * 8)
+                    throw new InvalidDataException("cmap 格式 4 分段目录不完整。");
                 int endCodesOff = chosenOffset + 14;
                 int startCodesOff = endCodesOff + segCount * 2 + 2;
                 int idDeltaOff = startCodesOff + segCount * 2;
                 int idRangeOff = idDeltaOff + segCount * 2;
 
-                if (idRangeOff + segCount * 2 <= cmap.Length)
+                int previousEnd = -1;
+                for (int s = 0; s < segCount; s++)
                 {
-                    for (int s = 0; s < segCount; s++)
+                    ushort end = BigEndianIO.ReadUInt16(cmap, endCodesOff + s * 2);
+                    ushort start = BigEndianIO.ReadUInt16(cmap, startCodesOff + s * 2);
+                    if (start == 0xFFFF && end == 0xFFFF) break;
+                    if (start > end || start <= previousEnd) throw new InvalidDataException("cmap 字符范围重叠或无效。");
+                    previousEnd = end;
+                    short delta = BigEndianIO.ReadInt16(cmap, idDeltaOff + s * 2);
+                    ushort rangeOffset = BigEndianIO.ReadUInt16(cmap, idRangeOff + s * 2);
+                    int glyphStart = idRangeOff + s * 2 + rangeOffset;
+                    if (rangeOffset != 0 && (rangeOffset % 2 != 0 || glyphStart < idRangeOff + segCount * 2 ||
+                        (long)glyphStart + (end - start + 1) * 2 > chosenOffset + length))
+                        throw new InvalidDataException("cmap 字形索引超出子表范围。");
+
+                    for (int cp = start; cp <= end; cp++)
                     {
-                        ushort end = BigEndianIO.ReadUInt16(cmap, endCodesOff + s * 2);
-                        ushort start = BigEndianIO.ReadUInt16(cmap, startCodesOff + s * 2);
-                        if (start == 0xFFFF && end == 0xFFFF) break;
-
-                        short delta = BigEndianIO.ReadInt16(cmap, idDeltaOff + s * 2);
-                        ushort rangeOffset = BigEndianIO.ReadUInt16(cmap, idRangeOff + s * 2);
-
-                        for (int cp = start; cp <= end; cp++)
+                        int glyph = cp;
+                        if (rangeOffset != 0)
                         {
-                            int glyphId;
-                            if (rangeOffset == 0)
-                            {
-                                glyphId = (cp + delta) & 0xFFFF;
-                            }
-                            else
-                            {
-                                int glyphOff = idRangeOff + s * 2 + rangeOffset + (cp - start) * 2;
-                                if (glyphOff + 2 > cmap.Length) continue;
-                                ushort rawGid = BigEndianIO.ReadUInt16(cmap, glyphOff);
-                                glyphId = rawGid == 0 ? 0 : (rawGid + delta) & 0xFFFF;
-                            }
-
-                            if (glyphId != 0) Add(cp);
+                            glyph = BigEndianIO.ReadUInt16(cmap, glyphStart + (cp - start) * 2);
+                            if (glyph == 0) continue;
                         }
+                        if (((glyph + delta) & 0xFFFF) != 0) Add(cp);
                     }
                 }
             }

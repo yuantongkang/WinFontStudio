@@ -5,82 +5,97 @@ namespace WinFontStudio.Core.Services;
 
 public sealed class SystemVerifyService
 {
-    private readonly BackupRestoreService _backup = new();
     private readonly RegistryFontService _registry = new();
     private readonly AclAndCacheService _acl = new();
 
-    private (string Id, List<GeneratedFileRecord> Files) ResolveLatest(string dataRoot)
+    private static FontOperation? ResolveLatest(string dataRoot)
     {
-        var backups = _backup.ListBackups(dataRoot);
+        if (FontOperation.Read(dataRoot) is { } operation) return operation;
+
+        // v0.1.6 and earlier persisted only a pointer to the snapshot.
+        var backups = new BackupRestoreService().ListBackups(dataRoot);
         string path = Path.Combine(dataRoot, "latest-deployment.txt");
         string? id = File.Exists(path) ? File.ReadAllText(path).Trim() : null;
         if (id?.StartsWith("restore:", StringComparison.Ordinal) == true)
         {
-            var restored = backups.FirstOrDefault(b => b.Id == id[8..]);
-            if (restored == null) return ("还原记录缺失", []);
-            return ($"还原 {restored.Id}", restored.Originals.Select(r => new GeneratedFileRecord
+            var snapshot = backups.FirstOrDefault(b => b.Id == id[8..]) ?? throw new InvalidDataException("找不到上次还原使用的快照。");
+            var files = snapshot.Originals.Select(r => new GeneratedFileRecord
             {
-                FileName = FontFiles.RequireName(r.FileName), Kind = "还原", Sha256 = r.OriginalSha256
-            }).ToList());
+                FileName = r.FileName, Kind = "还原", Sha256 = r.OriginalSha256, Size = r.OriginalSize
+            }).ToList();
+            return new(snapshot.Id, true, files, [], true);
         }
         var latest = backups.FirstOrDefault(b => BackupRestoreService.IsLocalDeployment(b) &&
             b.Status is "active" or "prepared-pending-reboot" && (id == null || b.Id == id));
-        return latest == null ? (id == null ? "无" : "部署记录缺失", []) : (latest.Id, latest.Generated);
+        if (latest == null && id != null) throw new InvalidDataException("找不到最近一次部署的快照。");
+        return latest == null ? null : FontOperation.ForDeployment(latest) with { Completed = true };
     }
 
-    public SystemVerifyReport RunVerification(string dataRoot)
+    public SystemVerifyReport RunVerification(string dataRoot) =>
+        Verify(ResolveLatest(dataRoot), AclAndCacheService.WindowsFontsDir, _registry.PendingFontMoves(), _acl.GetFontCacheServiceStatus());
+
+    internal static SystemVerifyReport Verify(FontOperation? operation, string directory, IReadOnlyList<string> pending, string cacheStatus)
     {
-        var latestDeploy = ResolveLatest(dataRoot);
-        int pending = _registry.PendingFontMoveCount();
-        string cacheStatus = _acl.GetFontCacheServiceStatus();
-
         var items = new List<VerifyItemResult>();
-        int pass = 0;
-        int fail = 0;
-
-        if (latestDeploy.Files.Count > 0)
+        var queued = pending.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (operation != null)
         {
-            foreach (var gen in latestDeploy.Files)
-            {
-                string fullPath = Path.Combine(AclAndCacheService.WindowsFontsDir, gen.FileName);
-                bool exists = File.Exists(fullPath);
-                string actualHash = exists ? BigEndianIO.Sha256FileHex(fullPath) : string.Empty;
-                bool match = exists && string.Equals(actualHash, gen.Sha256, StringComparison.OrdinalIgnoreCase);
-
-                if (match) pass++; else fail++;
-
-                items.Add(new VerifyItemResult
-                {
-                    FileName = gen.FileName,
-                    FamilyLabel = gen.Kind,
-                    ExistsOnDisk = exists,
-                    HashMatchesExpected = match,
-                    StatusText = match ? "已生效" : (exists ? "待重启或文件已变化" : "文件缺失"),
-                    ActualSha256Short = actualHash.Length >= 12 ? actualHash[..12] : "-",
-                    ExpectedSha256Short = gen.Sha256.Length >= 12 ? gen.Sha256[..12] : "-"
-                });
-            }
+            foreach (var file in operation.Expected) Check(file.FileName, file.Kind, file.Sha256);
+            foreach (string name in operation.Absent) Check(name, "移除", null);
         }
 
+        void Check(string name, string kind, string? expected)
+        {
+            var path = Path.Combine(directory, FontFiles.RequireName(name));
+            string? actual = null;
+            string? error = null;
+            try { actual = BigEndianIO.Sha256FileHex(path); }
+            catch (FileNotFoundException) { }
+            catch (DirectoryNotFoundException) { }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { error = "无法读取：" + ex.Message; }
+            bool match = error == null && string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase);
+            string status = error ?? (queued.Contains(name) ? "待重启" : expected == null
+                ? match ? "已移除" : "仍然存在"
+                : match ? "已生效" : actual == null ? "文件缺失" : "文件已变化");
+            items.Add(new VerifyItemResult
+            {
+                FileName = name,
+                FamilyLabel = kind switch
+                {
+                    "single" => "单字体",
+                    "ttc" => "字体集",
+                    "variable" => "可变字体",
+                    "original-primary" => "主字体",
+                    _ => kind
+                },
+                ExistsOnDisk = actual != null, HashMatchesExpected = match,
+                StatusText = status, ActualSha256Short = actual?[..12] ?? "-",
+                ExpectedSha256Short = expected is { Length: >= 12 } ? expected[..12] : "-"
+            });
+        }
+
+        int pass = items.Count(i => i.HashMatchesExpected);
         return new SystemVerifyReport
         {
-            CheckedAt = DateTimeOffset.Now,
-            LatestManifestId = latestDeploy.Id,
-            TotalChecked = items.Count,
-            PassedCount = pass,
-            FailedCount = fail,
-            PendingRenameCount = pending,
-            FontCacheServiceStatus = cacheStatus,
-            Items = items
+            LatestManifestId = operation == null ? "无" : (operation.Restore ? "还原 " : "") + operation.SnapshotId,
+            OperationIncomplete = operation is { Completed: false }, TotalChecked = items.Count,
+            PassedCount = pass, FailedCount = items.Count - pass, PendingRenameCount = pending.Count,
+            FontCacheServiceStatus = cacheStatus, Items = items
         };
     }
 
     public (int FixedCount, List<string> Warnings) FinalizeLatestDeploymentAcls(string dataRoot)
     {
         using var operation = FontFiles.LockOperation(dataRoot);
+        _registry.EnsureNoPendingFontMoves();
         var latest = ResolveLatest(dataRoot);
-        if (latest.Files.Count == 0) return (0, ["没有可处理的替换或还原记录。"]);
-        var fileNames = latest.Files.Select(g => g.FileName).ToList();
-        return _acl.RestoreStandardFontAcls(fileNames);
+        if (latest == null || latest.Expected.Count == 0) return (0, ["没有可处理的替换或还原记录。"]);
+        if (!latest.Completed) return (0, ["最近的操作未完成，请先核验或还原。"]);
+        var verified = Verify(latest, AclAndCacheService.WindowsFontsDir, [], "");
+        var matches = verified.Items.Where(f => f.ExistsOnDisk && f.HashMatchesExpected).Select(f => f.FileName).ToList();
+        var result = _acl.RestoreStandardFontAcls(matches);
+        if (matches.Count < latest.Expected.Count) result.Warnings.Add($"跳过 {latest.Expected.Count - matches.Count} 个缺失或有变化的字体。");
+        if (result.FixedCount == 0 && result.Warnings.Count == 0) result.Warnings.Add("没有可恢复权限的文件，请检查系统参考字体。");
+        return result;
     }
 }

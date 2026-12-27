@@ -53,10 +53,14 @@ public sealed class ReleaseUpdateService(HttpClient? client = null)
             response.EnsureSuccessStatusCode();
             using var json = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(timeout.Token).ConfigureAwait(false));
             var root = json.RootElement;
-            if (root.GetProperty("draft").GetBoolean() || root.GetProperty("prerelease").GetBoolean())
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("draft", out var draft) ||
+                !root.TryGetProperty("prerelease", out var prerelease) || !root.TryGetProperty("assets", out var assets) ||
+                assets.ValueKind != JsonValueKind.Array || !root.TryGetProperty("tag_name", out var tag))
+                throw new JsonException("GitHub 的发布信息不完整。");
+            if (draft.ValueKind != JsonValueKind.False || prerelease.ValueKind != JsonValueKind.False)
                 throw new InvalidDataException("当前发布不是正式版。");
-            var version = ParseTag(root.GetProperty("tag_name").GetString());
-            foreach (var item in root.GetProperty("assets").EnumerateArray())
+            var version = ParseTag(tag.GetString());
+            foreach (var item in assets.EnumerateArray())
             {
                 if (item.GetProperty("name").GetString() != asset) continue;
                 string? digest = item.TryGetProperty("digest", out var value) ? value.GetString() : null;
@@ -100,12 +104,19 @@ public sealed class ReleaseUpdateService(HttpClient? client = null)
     public async Task<string> DownloadAsync(StudioRelease release, string folder, bool accelerated,
         IProgress<string>? progress = null, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         if (release.AssetName is not ("WinFontStudio-win-x64.exe" or "WinFontStudio-win-arm64.exe"))
             throw new InvalidDataException("未知的更新包。");
         progress?.Report("获取官方校验值…");
         string expected = await ExpectedHashAsync(release, ct).ConfigureAwait(false);
         Directory.CreateDirectory(folder);
         string target = Path.Combine(folder, $"{Path.GetFileNameWithoutExtension(release.AssetName)}-{release.Tag}.exe");
+        if (File.Exists(target))
+        {
+            await using var previous = File.OpenRead(target);
+            string actual = Convert.ToHexString(await SHA256.HashDataAsync(previous, ct).ConfigureAwait(false));
+            if (actual.Equals(expected, StringComparison.OrdinalIgnoreCase)) return target;
+        }
         string url = $"{Releases}/download/{release.Tag}/{release.AssetName}";
         string[] routes = accelerated ? ["https://gh-proxy.com/", "https://ghproxy.net/", ""] : [""];
         foreach (string route in routes)
@@ -123,7 +134,7 @@ public sealed class ReleaseUpdateService(HttpClient? client = null)
                 response.EnsureSuccessStatusCode();
                 long? size = response.Content.Headers.ContentLength;
                 const long limit = 512L * 1024 * 1024;
-                if (size > limit || response.Content.Headers.ContentType?.MediaType == "text/html")
+                if (size is 0 or > limit || response.Content.Headers.ContentType?.MediaType == "text/html")
                     throw new InvalidDataException("下载内容不是有效的更新包。");
                 using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                 await using var input = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);

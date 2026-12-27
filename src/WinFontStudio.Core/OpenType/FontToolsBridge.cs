@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Text;
 
 namespace WinFontStudio.Core.OpenType;
 
@@ -84,20 +83,21 @@ public sealed class FontToolsBridge
             from fontTools.ttLib import TTFont
             from fontTools.varLib.instancer import instantiateVariableFont
             src, dst, w = sys.argv[1], sys.argv[2], float(sys.argv[3])
-            f = TTFont(src)
+            f = TTFont(src, fontNumber=0)
             if 'fvar' in f:
                 axes = {a.axisTag: (a.minValue, a.maxValue) for a in f['fvar'].axes}
                 if 'wght' in axes:
                     lo, hi = axes['wght']
                     clamped = max(lo, min(hi, w))
-                    s = instantiateVariableFont(f, {'wght': clamped}, inplace=False, updateFontNames=False)
+                    coords = {a.axisTag: a.defaultValue for a in f['fvar'].axes}
+                    coords['wght'] = clamped
+                    s = instantiateVariableFont(f, coords, inplace=True, updateFontNames=False)
                     s.save(dst)
                     sys.exit(0)
-            f.save(dst)
+            sys.exit(2)
             """;
 
-        string tempScript = Path.Combine(Path.GetTempPath(), $"wfs_inst_{Guid.NewGuid():N}.py");
-        await File.WriteAllTextAsync(tempScript, pyCode, Encoding.UTF8, ct);
+        string temporary = outputTtfPath + $".{Guid.NewGuid():N}.tmp";
         try
         {
             var psi = new ProcessStartInfo
@@ -108,20 +108,27 @@ public sealed class FontToolsBridge
                 UseShellExecute = false,
                 CreateNoWindow = true
             };
-            psi.ArgumentList.Add(tempScript);
+            psi.ArgumentList.Add("-c");
+            psi.ArgumentList.Add(pyCode);
             psi.ArgumentList.Add(variableFontPath);
-            psi.ArgumentList.Add(outputTtfPath);
-            psi.ArgumentList.Add(weight.ToString());
+            psi.ArgumentList.Add(temporary);
+            psi.ArgumentList.Add(weight.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
             using var proc = Process.Start(psi);
             if (proc == null) return null;
 
-            await RunAsync(proc, ct);
-            return proc.ExitCode == 0 && File.Exists(outputTtfPath) ? outputTtfPath : null;
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromMinutes(3));
+            try { await RunAsync(proc, timeout.Token); }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return null; }
+            if (proc.ExitCode != 0 || !File.Exists(temporary)) return null;
+            ct.ThrowIfCancellationRequested();
+            File.Move(temporary, outputTtfPath, overwrite: true);
+            return outputTtfPath;
         }
         finally
         {
-            try { File.Delete(tempScript); } catch { /* ignore */ }
+            File.Delete(temporary);
         }
     }
 }

@@ -8,6 +8,7 @@ public sealed record RestoreSummary(int Replaced, int Removed, int Skipped, int 
 {
     public bool RebootRequired => Replaced + Removed > 0;
     public bool HasChanges => RebootRequired || RegistryBranches > 0;
+    public string? Warning { get; init; }
 }
 
 // The index only lives for one capture. Each snapshot retains its own directory entries,
@@ -73,11 +74,15 @@ internal sealed class IncrementalBackup
         foreach (var record in snapshot.Originals)
         {
             ct.ThrowIfCancellationRequested();
-            var file = new FileInfo(Path.Combine(fontsDirectory, FontFiles.RequireName(record.FileName)));
-            if (!file.Exists || file.Length != record.OriginalSize || !Matches(file.FullName, record.OriginalSha256))
-                changes.Add(record);
+            if (NeedsRestore(record, fontsDirectory)) changes.Add(record);
         }
         return changes;
+    }
+
+    internal static bool NeedsRestore(BackupFileRecord record, string fontsDirectory)
+    {
+        var file = new FileInfo(Path.Combine(fontsDirectory, FontFiles.RequireName(record.FileName)));
+        return !file.Exists || file.Length != record.OriginalSize || !Matches(file.FullName, record.OriginalSha256);
     }
 
     internal static bool Matches(string path, string expected) =>

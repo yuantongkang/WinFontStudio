@@ -124,4 +124,34 @@ public sealed class ReleaseUpdateTests : IDisposable
             .DownloadAsync(Release with { Digest = null }, folder.FullName, true));
         Assert.Empty(folder.GetFiles());
     }
+
+    [Fact]
+    public async Task VerifiedDownloadIsReusedWithoutAnotherNetworkRequest()
+    {
+        int calls = 0;
+        using var http = new HttpClient(new Handler(_ =>
+        {
+            calls++;
+            return new() { Content = new ByteArrayContent(Payload) };
+        }));
+        var updates = new ReleaseUpdateService(http);
+        string first = await updates.DownloadAsync(Release, folder.FullName, true);
+        Assert.Equal(first, await updates.DownloadAsync(Release, folder.FullName, true));
+        Assert.Equal(1, calls);
+        File.WriteAllBytes(first, [0]);
+        await updates.DownloadAsync(Release, folder.FullName, false);
+        Assert.Equal(2, calls);
+        Assert.Equal(Payload, File.ReadAllBytes(first));
+    }
+
+    [Fact]
+    public async Task IncompleteApiReplyFallsBackWithoutTrustingThirdPartyMetadata()
+    {
+        using var http = new HttpClient(new Handler(req => req.Method == HttpMethod.Get
+            ? new() { Content = new StringContent("{}") }
+            : new() { RequestMessage = new(HttpMethod.Head, Release.Page) }));
+        var result = await new ReleaseUpdateService(http).CheckAsync(Architecture.X64);
+        Assert.Equal(Release.Page, result.Page);
+        Assert.Null(result.Digest);
+    }
 }

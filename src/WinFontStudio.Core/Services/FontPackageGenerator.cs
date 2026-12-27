@@ -34,51 +34,64 @@ public sealed class FontPackageGenerator
         CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        string instancesDir = Path.Combine(outputDirectory, $"_instances-{Guid.NewGuid():N}");
-
-        var enabledTargets = targets.Where(t => t.IsEnabled && !t.IsProtected).ToList();
+        var enabledTargets = targets.Where(t => t.IsEnabled && !t.IsProtected).Select(t => t.Copy()).ToList();
+        if (enabledTargets.Count == 0) throw new InvalidOperationException("请先在系统字体清单中选择要处理的字体。");
         string sanitizedFileName = FontFiles.PrimaryName(primarySource);
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { sanitizedFileName };
         foreach (var target in enabledTargets)
         {
             if (!names.Add(FontFiles.RequireName(target.FileName)))
                 throw new InvalidDataException($"替换包文件名冲突：{target.FileName}");
-            if (!string.IsNullOrWhiteSpace(target.CustomSourceFilePath) && !File.Exists(target.CustomSourceFilePath))
+            bool valid = target.Action switch
+            {
+                TargetActionKind.RemoveFile => true,
+                TargetActionKind.ReplaceTtc => target.Faces.Count > 0,
+                TargetActionKind.ReplaceSingle or TargetActionKind.ReplaceVariable or TargetActionKind.AddVariable => target.Faces.Count == 1,
+                _ => false
+            };
+            if (!valid) throw new InvalidDataException($"{target.FileName} 的字面数量或替换方式不正确。");
+            if (string.IsNullOrWhiteSpace(target.CustomSourceFilePath)) target.CustomSourceFilePath = null;
+            else if (!File.Exists(target.CustomSourceFilePath))
                 throw new FileNotFoundException($"{target.FileName} 指定的字体已不存在。", target.CustomSourceFilePath);
         }
-        Directory.CreateDirectory(outputDirectory);
-        try
-        {
-            return await BuildAsync(primarySource, additionalWeights, enabledTargets, options, outputDirectory,
-                instancesDir, sanitizedFileName, progress, ct);
-        }
-        finally
-        {
-            try { if (Directory.Exists(instancesDir)) Directory.Delete(instancesDir, true); }
-            catch (IOException) { /* 临时文件仍被外部程序占用。 */ }
-        }
+        var destination = new DirectoryInfo(outputDirectory);
+        if (destination.Parent == null || destination.Exists && destination.EnumerateFileSystemInfos().Any())
+            throw new IOException("导出目录已有内容，请选择空目录。");
+        using var work = new WorkingDirectory(destination.Parent.FullName);
+        var result = await BuildAsync(primarySource, additionalWeights, enabledTargets, options, work.DirectoryPath,
+            outputDirectory, sanitizedFileName, progress, ct);
+        ct.ThrowIfCancellationRequested();
+        work.Publish(destination.FullName);
+        options.PrimaryFontDisplayName = primarySource.FamilyName;
+        options.PrimaryFontInstalledFileName = sanitizedFileName;
+        progress?.Report(new OperationProgress(100, "打包完成", $"已生成 {result.GeneratedFiles.Count} 个字体和 WinRE-Apply.cmd。"));
+        return result;
     }
 
     private async Task<GeneratedPackageResult> BuildAsync(SourceFontInfo primarySource,
         IReadOnlyList<SourceFontInfo> additionalWeights, List<FontTargetEntry> enabledTargets, ReplacementOptions options,
-        string outputDirectory, string instancesDir, string sanitizedFileName, IProgress<OperationProgress>? progress, CancellationToken ct)
+        string outputDirectory, string finalDirectory, string sanitizedFileName, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
+        string instancesDir = Path.Combine(outputDirectory, "_instances");
         var activeBuildTargets = enabledTargets.Where(t => t.Action != TargetActionKind.RemoveFile).ToList();
         var removeTargets = enabledTargets.Where(t => t.Action == TargetActionKind.RemoveFile).ToList();
 
         // Pool of static weight files (if user loaded HarmonyOS Sans / MiSans / folder of static weights)
-        var staticPool = additionalWeights.Where(w => !w.IsItalic && !w.IsVariableFont &&
-            string.Equals(w.FamilyName, primarySource.FamilyName, StringComparison.OrdinalIgnoreCase)).ToList();
+        var staticPool = new List<SourceFontInfo>();
         if (!primarySource.IsVariableFont && !primarySource.IsItalic)
         {
             staticPool.Add(primarySource);
         }
+        staticPool.AddRange(additionalWeights.Where(w => !w.IsItalic && !w.IsVariableFont &&
+            string.Equals(w.FamilyName, primarySource.FamilyName, StringComparison.OrdinalIgnoreCase)));
+        var expected = staticPool.Append(primarySource).DistinctBy(s => Path.GetFullPath(s.FilePath))
+            .ToDictionary(s => Path.GetFullPath(s.FilePath), s => s.Sha256);
 
         // Optional exact variable->static instancer via Python fontTools when no static weight pool exists
         string? pythonExe = null;
         if (primarySource.IsVariableFont && options.PreferFontToolsInstancer && staticPool.Count == 0)
         {
-            progress?.Report(new OperationProgress(4, "检测 fontTools", "正在检测 fontTools 是否可用..."));
+            progress?.Report(new OperationProgress(4, "准备字体", "正在检测 fontTools…"));
             var probe = await _fontTools.ProbeAsync(ct);
             if (probe.IsAvailable)
             {
@@ -100,7 +113,11 @@ public sealed class FontPackageGenerator
         SfntFont Source(string path)
         {
             path = Path.GetFullPath(path);
-            if (!sources.TryGetValue(path, out var font)) sources[path] = font = SfntFont.LoadFromFile(path);
+            if (sources.TryGetValue(path, out var font)) return font;
+            byte[] data = File.ReadAllBytes(path);
+            if (expected.TryGetValue(path, out var sha) && sha.Length > 0 && !sha.Equals(BigEndianIO.Sha256Hex(data), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException($"字体 {Path.GetFileName(path)} 在加载后发生变化，请重新选择字体。");
+            sources[path] = font = SfntFont.LoadFromBytes(data);
             return font;
         }
         bool usedFontTools = false;
@@ -138,6 +155,7 @@ public sealed class FontPackageGenerator
                     weightFontCache[weight] = loaded;
                     return loaded.Clone();
                 }
+                progress?.Report(new(28, "生成静态字重", $"无法生成字重 {weight}，改用默认字形。"));
             }
 
             // 3) Pure-C# direct clone fallback
@@ -149,6 +167,7 @@ public sealed class FontPackageGenerator
         if (primarySource.IsVariableFont && pythonExe != null && staticPool.Count == 0)
         {
             var neededWeights = activeBuildTargets
+                .Where(t => string.IsNullOrWhiteSpace(t.CustomSourceFilePath))
                 .Where(t => t.Action is TargetActionKind.ReplaceSingle or TargetActionKind.ReplaceTtc)
                 .SelectMany(t => t.Faces.Select(f => f.EffectiveInstanceWeight))
                 .Distinct()
@@ -159,7 +178,7 @@ public sealed class FontPackageGenerator
             {
                 ct.ThrowIfCancellationRequested();
                 int w = neededWeights[i];
-                progress?.Report(new OperationProgress(10 + (i * 20.0 / Math.Max(1, neededWeights.Count)), "生成静态字重", $"正在实例化 wght={w}..."));
+                progress?.Report(new OperationProgress(10 + (i * 20.0 / Math.Max(1, neededWeights.Count)), "生成静态字重", $"字重 {w}"));
                 await ResolveWeightFontAsync(w, null);
             }
         }
@@ -242,8 +261,7 @@ public sealed class FontPackageGenerator
         });
         regAdd[primaryRegName] = sanitizedFileName;
 
-        options.PrimaryFontDisplayName = primarySource.FamilyName;
-        options.PrimaryFontInstalledFileName = sanitizedFileName;
+        if (Directory.Exists(instancesDir)) Directory.Delete(instancesDir, recursive: true);
 
         var filesToRemove = removeTargets.Select(t => t.FileName).ToList();
         var regRemove = removeTargets
@@ -253,8 +271,8 @@ public sealed class FontPackageGenerator
 
         var result = new GeneratedPackageResult
         {
-            OutputDirectory = outputDirectory,
-            ManifestPath = Path.Combine(outputDirectory, "package-manifest.json"),
+            OutputDirectory = finalDirectory,
+            ManifestPath = Path.Combine(finalDirectory, "package-manifest.json"),
             UsedFontToolsStaticInstancer = usedFontTools,
             GeneratedFiles = generatedFiles,
             FilesToRemove = filesToRemove,
@@ -263,7 +281,7 @@ public sealed class FontPackageGenerator
         };
 
         var json = JsonSerializer.Serialize(result, WinFontStudioJsonContext.Default.GeneratedPackageResult);
-        await File.WriteAllTextAsync(result.ManifestPath, json, ct);
+        await File.WriteAllTextAsync(Path.Combine(outputDirectory, "package-manifest.json"), json, ct);
 
         // Also emit a WinRE-Apply.cmd script inside the generated font pack for Advanced Startup / Recovery CMD deployment
         const string winreApply = """
@@ -308,7 +326,6 @@ public sealed class FontPackageGenerator
             System.Text.Encoding.ASCII,
             ct);
 
-        progress?.Report(new OperationProgress(100, "打包完成", $"已生成 {generatedFiles.Count} 个字体文件（含 {filesToRemove.Count} 个斜体清理项及 WinRE-Apply.cmd）"));
         return result;
     }
 

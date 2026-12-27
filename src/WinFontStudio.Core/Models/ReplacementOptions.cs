@@ -130,6 +130,7 @@ public sealed class VerifyItemResult
 
 public sealed class SystemVerifyReport
 {
+    public bool OperationIncomplete { get; init; }
     public DateTimeOffset CheckedAt { get; init; } = DateTimeOffset.Now;
     public string LatestManifestId { get; init; } = string.Empty;
     public int TotalChecked { get; init; }

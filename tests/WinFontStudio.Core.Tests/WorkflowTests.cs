@@ -83,6 +83,8 @@ public sealed class WorkflowTests : IDisposable
     [Theory]
     [InlineData("../other.ttf")]
     [InlineData("seguiemj.ttf")]
+    [InlineData("CON.ttf")]
+    [InlineData("lpt1.otf")]
     [InlineData("C:\\test.ttf")]
     public async Task InvalidTargetsAreRejectedBeforeOutput(string name)
     {
@@ -175,5 +177,158 @@ public sealed class WorkflowTests : IDisposable
     public async Task CancelledProbeDoesNotStartPython()
     {
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new FontToolsBridge().ProbeAsync(new CancellationToken(true)));
+    }
+
+    [Fact]
+    public async Task FailedPackageDoesNotPublishPartiallyGeneratedFonts()
+    {
+        var source = FontInspector.InspectFile(Font("source.ttf"));
+        File.AppendAllText(source.FilePath, "changed");
+        string output = Path.Combine(root, "output");
+        await Assert.ThrowsAsync<InvalidDataException>(() => new FontPackageGenerator().GeneratePackageAsync(
+            source, [], SystemFontCatalog.CreateDefaultCatalog(), new(), output));
+        Assert.False(Directory.Exists(output));
+    }
+
+    [Fact]
+    public async Task BackupZipContainsOnlyTheSnapshotAndRecoveryFiles()
+    {
+        var m = await Snapshot();
+        var holding = Directory.CreateDirectory(Path.Combine(m.BackupDirectory, "removed-live"));
+        File.WriteAllText(Path.Combine(holding.FullName, "old.ttf"), "redundant");
+        File.WriteAllText(Path.Combine(m.BackupDirectory, "reg", "extra.reg"), "untracked");
+        File.WriteAllText(Path.Combine(m.BackupDirectory, "fonts", "extra.ttf"), "untracked");
+        string zip = Path.Combine(root, "out.zip");
+        await backup.ExportBackupToZipAsync(m, zip);
+        using var archive = ZipFile.OpenRead(zip);
+        Assert.Equal(["fonts/segoeui.ttf", "manifest.json", "reg/Fonts.reg"], archive.Entries.Select(e => e.FullName).Order());
+    }
+
+    [Fact]
+    public async Task VerificationIncludesRemovedFilesOnLegacySnapshot()
+    {
+        var m = await Snapshot();
+        m.Originals.Add(new BackupFileRecord { FileName = "wfs-absent-italic.ttf", WasRemoved = true });
+        await backup.SaveManifestAsync(m);
+        var report = new SystemVerifyService().RunVerification(root);
+        Assert.Contains(report.Items, i => i.FileName == "wfs-absent-italic.ttf" && i.HashMatchesExpected && !i.ExistsOnDisk);
+    }
+
+    [Fact]
+    public async Task RejectsInvalidTargetBeforeGeneratingAnyFont()
+    {
+        var source = FontInspector.InspectFile(Font("source.ttf"));
+        string output = Path.Combine(root, "pack");
+        var malformed = new FontTargetEntry { FileName = "regular.ttf", IsEnabled = true, Action = TargetActionKind.ReplaceSingle };
+        await Assert.ThrowsAsync<InvalidDataException>(() => new FontPackageGenerator().GeneratePackageAsync(source, [], [malformed], new(), output));
+        Assert.False(Directory.Exists(output));
+    }
+
+    [Fact]
+    public void DraggedFontSetIsDeterministicAndExcludesDuplicateWeights()
+    {
+        string a = Font("a.ttf");
+        string b = Font("b.ttf");
+        string c = Font("c.ttf", weight: 700);
+        var bundle = FontDownloadService.LoadFromFiles([c, b, a, c]);
+        Assert.Equal(a, bundle.PrimaryFont.FilePath);
+        Assert.Equal(c, Assert.Single(bundle.AdditionalWeights).FilePath);
+        Assert.Throws<InvalidDataException>(() => FontDownloadService.LoadFromFiles([a, "something.zip"]));
+    }
+
+    private sealed class DownloadHandler(HttpContent content) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            Task.FromResult(new HttpResponseMessage { Content = content });
+    }
+
+    [Fact]
+    public async Task DownloadDetectsFontByContentAndRejectsPartialResponses()
+    {
+        var bytes = File.ReadAllBytes(Font("download.ttf"));
+        string cache = Path.Combine(root, "cache");
+        const string url = "https://example.invalid/download";
+        using var valid = new HttpClient(new DownloadHandler(new ByteArrayContent(bytes)));
+        var bundle = await new FontDownloadService(valid).DownloadAndLoadBundleAsync(url, cache);
+        Assert.Equal("Example", bundle.PrimaryFont.FamilyName);
+        Assert.Equal(bytes, File.ReadAllBytes(bundle.PrimaryFont.FilePath));
+        var truncated = new ByteArrayContent(bytes);
+        truncated.Headers.ContentLength = bytes.Length + 1;
+        using var invalid = new HttpClient(new DownloadHandler(truncated));
+        await Assert.ThrowsAsync<InvalidDataException>(() => new FontDownloadService(invalid).DownloadAndLoadBundleAsync(url, cache));
+        Assert.Single(Directory.GetDirectories(cache));
+        Assert.Empty(Directory.GetFiles(cache, "*.part", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public async Task LateCancellationNeverPublishesTheExportOrChangesOptions()
+    {
+        using var source = new CancellationTokenSource();
+        var progress = new CancelOnBuild(source);
+        var font = FontInspector.InspectFile(Font("source.ttf"));
+        var options = new ReplacementOptions { PrimaryFontDisplayName = "old" };
+        string output = Path.Combine(root, "pack");
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new FontPackageGenerator().GeneratePackageAsync(
+            font, [], SystemFontCatalog.CreateDefaultCatalog(), options, output, progress, source.Token));
+        Assert.False(Directory.Exists(output));
+        Assert.Empty(Directory.GetDirectories(root));
+        Assert.Equal("old", options.PrimaryFontDisplayName);
+    }
+
+    private sealed class CancelOnBuild(CancellationTokenSource source) : IProgress<OperationProgress>
+    {
+        public void Report(OperationProgress value) { if (value.Percent > 40) source.Cancel(); }
+    }
+
+    [Fact]
+    public async Task ChangedSecondaryWeightIsNotUsedSilently()
+    {
+        var regular = FontInspector.InspectFile(Font("regular.ttf"));
+        var bold = FontInspector.InspectFile(Font("bold.ttf", weight: 700));
+        File.AppendAllText(bold.FilePath, "changed");
+        await Assert.ThrowsAsync<InvalidDataException>(() => new FontPackageGenerator().GeneratePackageAsync(
+            regular, [bold], SystemFontCatalog.CreateDefaultCatalog(), new(), Path.Combine(root, "pack")));
+        Assert.Empty(Directory.GetDirectories(root));
+    }
+
+    [Fact]
+    public async Task ExistingExportFolderContentsArePreserved()
+    {
+        var font = FontInspector.InspectFile(Font("source.ttf"));
+        var file = Font("segoeui.ttf", "old");
+        var original = File.ReadAllBytes(file);
+        await Assert.ThrowsAsync<IOException>(() => new FontPackageGenerator().GeneratePackageAsync(
+            font, [], SystemFontCatalog.CreateDefaultCatalog(), new(), root));
+        Assert.Equal(original, File.ReadAllBytes(file));
+        Assert.Equal(2, Directory.GetFiles(root).Length);
+    }
+
+    [Fact]
+    public async Task EmptySelectionCannotInstallThePrimaryFontAsASideEffect()
+    {
+        var font = FontInspector.InspectFile(Font("source.ttf"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new FontPackageGenerator().GeneratePackageAsync(
+            font, [], [], new(), Path.Combine(root, "empty")));
+        Assert.Empty(Directory.GetDirectories(root));
+    }
+
+    [Fact]
+    public void FontLinkKeepsSimilarFamilyNamesAndRenderingUsesExistingDisplays()
+    {
+        const string entry = "A.TTF,Example";
+        var chain = RegistryFontService.PrependChain(["A.TTF,Example SC", "a.ttf,example", "B.TTF,Other"], entry);
+        Assert.Equal([entry, "A.TTF,Example SC", "B.TTF,Other"], chain);
+        Assert.Equal(chain, RegistryFontService.PrependChain(chain, entry));
+        Assert.Equal(["DISPLAY1", "DISPLAY5"], RenderingTuningService.DisplayKeys(["display1", "DISPLAY5", "Other", "DISPLAY2wrong"]));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("12345678901234567890123456789012")]
+    public void WindowMetricsRejectsInvalidNamesBeforeAnySystemWrite(string name)
+    {
+        var settings = WindowMetricsService.CreateWindows11Defaults();
+        settings.Items[^1].FontFamily = name;
+        Assert.Throws<ArgumentException>(() => new WindowMetricsService().Apply(settings));
     }
 }

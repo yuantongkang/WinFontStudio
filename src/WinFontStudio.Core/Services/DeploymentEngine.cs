@@ -13,12 +13,30 @@ public sealed record DeploymentOutcome(
     bool RebootRequired,
     string Summary);
 
-/// <summary>
-/// End-to-end orchestrator for thorough Windows system font replacement:
-/// Golden Baseline -> Pre-Deploy Snapshot -> OpenType/TTC Package Generation ->
-/// ACL Preparation -> Registry (Fonts + FontLink + FontSubstitutes + WindowMetrics) ->
-/// Boot-Time Atomic MoveFileEx (or Hot Swap with automatic fallback) -> FontCache Cleanup.
-/// </summary>
+internal sealed record DeploymentPlan(List<GeneratedFileRecord> Install, List<string> Remove, int Skipped)
+{
+    internal static DeploymentPlan Create(GeneratedPackageResult package, BackupManifest snapshot, IEnumerable<BackupManifest> history)
+    {
+        var originals = snapshot.Originals.ToDictionary(r => r.FileName, StringComparer.OrdinalIgnoreCase);
+        var install = new List<GeneratedFileRecord>();
+        foreach (var file in package.GeneratedFiles)
+        {
+            file.IsAddedFile = !originals.TryGetValue(file.FileName, out var previous);
+            if (previous != null)
+            {
+                if (string.Equals(previous.OriginalSha256, file.Sha256, StringComparison.OrdinalIgnoreCase)) continue;
+                if (file.Kind == "original-primary" && !history.Where(BackupRestoreService.IsLocalDeployment)
+                    .SelectMany(m => m.Generated).Any(g => g.Kind == file.Kind && g.Sha256 == previous.OriginalSha256 &&
+                        string.Equals(g.FileName, file.FileName, StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidOperationException($"系统已存在同名字体 {file.FileName}，已停止覆盖。");
+            }
+            install.Add(file);
+        }
+        var remove = package.FilesToRemove.Where(originals.ContainsKey).ToList();
+        return new(install, remove, package.GeneratedFiles.Count - install.Count);
+    }
+}
+
 public sealed class DeploymentEngine
 {
     private readonly BackupRestoreService _backup = new();
@@ -26,6 +44,12 @@ public sealed class DeploymentEngine
     private readonly RegistryFontService _registry = new();
     private readonly AclAndCacheService _acl = new();
     private readonly WindowMetricsService _metrics = new();
+
+    // Forward synchronously: only the outer UI progress instance should queue callbacks.
+    private sealed class StageProgress(IProgress<OperationProgress>? target, double start, double span) : IProgress<OperationProgress>
+    {
+        public void Report(OperationProgress value) => target?.Report(value with { Percent = start + value.Percent * span / 100 });
+    }
 
     public async Task<DeploymentOutcome> DeployAsync(
         SourceFontInfo primarySource,
@@ -37,237 +61,145 @@ public sealed class DeploymentEngine
     {
         ct.ThrowIfCancellationRequested();
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("系统字体替换需要 Windows。");
-        using var operation = FontFiles.LockOperation(options.OutputDataRoot);
+        var settings = options.Copy();
+        string root = settings.OutputDataRoot;
+        using var operation = FontFiles.LockOperation(root);
         _registry.EnsureNoPendingFontMoves();
-        await _backup.EnsureBaselineLockedAsync(options.OutputDataRoot, progress, ct);
+        using var work = new WorkingDirectory(Path.Combine(root, "Staging"));
+        var package = await _generator.GeneratePackageAsync(primarySource, additionalWeights.ToArray(), targets,
+            settings, Path.Combine(work.DirectoryPath, "fonts"), new StageProgress(progress, 0, 48), ct);
+        progress?.Report(new(49, "检查字体", "正在核对替换包和系统启动字体…"));
+        ValidatePackage(package, ct);
 
-        var enabled = targets.Where(t => t.IsEnabled && !t.IsProtected).ToList();
-        var replaceNames = enabled
-            .Where(t => t.Action != TargetActionKind.RemoveFile)
-            .Select(t => t.FileName)
-            .Append(FontFiles.PrimaryName(primarySource))
-            .ToList();
-        var removeNames = enabled
-            .Where(t => t.Action == TargetActionKind.RemoveFile)
-            .Select(t => t.FileName)
-            .ToList();
-
-        // Step 2: Create pre-deploy incremental snapshot
-        progress?.Report(new OperationProgress(12, "备份当前状态", "正在备份待替换系统字体与 5 组注册表分支..."));
-        var snapshot = await _backup.CreatePreDeploySnapshotAsync(
-            options.OutputDataRoot,
-            primarySource,
-            options.Preset.ToString(),
-            replaceNames,
-            removeNames,
-            progress,
-            ct);
-
-        // Step 3: Generate rewritten TTF / TTC / Variable font package
-        string stageDir = Path.Combine(options.OutputDataRoot, "Staging", snapshot.Id);
-        var genProgress = new Progress<OperationProgress>(p =>
-            progress?.Report(new OperationProgress(20 + p.Percent * 0.45, p.Stage, p.Message, p.IsError)));
-
-        var package = await _generator.GeneratePackageAsync(
-            primarySource,
-            additionalWeights,
-            targets,
-            options,
-            stageDir,
-            genProgress,
-            ct);
-
-        snapshot.Generated = package.GeneratedFiles;
-        snapshot.AddedRegistryValues = package.RegistryValuesToAdd;
-        var originals = snapshot.Originals.ToDictionary(r => r.FileName, StringComparer.OrdinalIgnoreCase);
-        foreach (var gen in package.GeneratedFiles)
-        {
-            gen.IsAddedFile = !originals.TryGetValue(gen.FileName, out var original);
-            if (original == null || gen.Kind != "original-primary") continue;
-            bool managed = _backup.ListBackups(options.OutputDataRoot).Where(BackupRestoreService.IsLocalDeployment)
-                .SelectMany(b => b.Generated).Any(g => g.Kind == gen.Kind && g.Sha256 == original.OriginalSha256 &&
-                    string.Equals(g.FileName, gen.FileName, StringComparison.OrdinalIgnoreCase));
-            if (!managed)
-                throw new InvalidOperationException($"系统已存在同名字体 {gen.FileName}，已停止覆盖。");
-        }
-
-        // Step 3.5: Fail-closed pre-flight validation (OpenType integrity + kernel FontAssoc BSOD guard + boot-safe ACLs)
-        progress?.Report(new OperationProgress(66, "检查字体与权限", "正在检查字体结构、中文族名和文件权限..."));
-        var (assocFontFile, assocFontPackage) = _registry.ReadKernelFontAssoc();
-        foreach (var gen in package.GeneratedFiles)
+        await _backup.EnsureBaselineLockedAsync(root, new StageProgress(progress, 50, 12), ct);
+        progress?.Report(new(62, "创建快照", "正在保存替换前的字体和注册表…"));
+        var snapshot = await _backup.CreatePreDeploySnapshotAsync(root, primarySource, settings.Preset.ToString(),
+            package.GeneratedFiles.Select(g => g.FileName), package.FilesToRemove, new StageProgress(progress, 62, 12), ct);
+        var plan = DeploymentPlan.Create(package, snapshot, _backup.ListBackups(root));
+        string holding = Path.Combine(snapshot.BackupDirectory, "removed-live");
+        if (plan.Remove.Count > 0) Directory.CreateDirectory(holding);
+        progress?.Report(new(75, "准备文件", $"需写入 {plan.Install.Count} 个字体，跳过 {plan.Skipped} 个相同文件。"));
+        var changedNames = plan.Install.Select(f => f.FileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in package.GeneratedFiles)
         {
             ct.ThrowIfCancellationRequested();
-            string src = Path.Combine(stageDir, gen.FileName);
-            if (gen.Kind == "original-primary") SfntFont.ValidateFontFile(src);
-            if (BigEndianIO.Sha256FileHex(src) != gen.Sha256)
-                throw new InvalidDataException($"暂存字体与生成记录不一致：{gen.FileName}");
-
-            // Prevent win32kfull!vInitializeFontAssocStatus+0x23E NULL-deref BSOD (0x3B):
-            // If replacing AssocSystemFont (e.g. simsun.ttc on zh-CN), it MUST expose FontPackage (e.g. "新宋体") in nameID=1.
-            if (!string.IsNullOrWhiteSpace(assocFontFile) && !string.IsNullOrWhiteSpace(assocFontPackage) &&
-                string.Equals(gen.FileName, assocFontFile, StringComparison.OrdinalIgnoreCase) &&
-                !WinFontStudio.Core.OpenType.SfntFont.ContainsWindowsFamilyName(src, assocFontPackage))
-            {
-                throw new InvalidOperationException(
-                    $"安全检查未通过：{gen.FileName} 缺少系统必需的族名「{assocFontPackage}」。继续替换可能导致开机蓝屏，已中止。");
-            }
-
-            if (OperatingSystem.IsWindows())
-            {
-                _acl.PrepareStagedFontForBootMove(src);
-            }
+            string staged = Path.Combine(package.OutputDirectory, file.FileName);
+            if (changedNames.Contains(file.FileName)) _acl.PrepareStagedFontForBootMove(staged);
+            else File.Delete(staged);
         }
 
-        // Cancellation ends here: Windows cannot undo a partially queued series of boot moves.
-        string removedHoldingDir = Path.Combine(snapshot.BackupDirectory, "removed-live");
-        Directory.CreateDirectory(removedHoldingDir);
+        // A cancellation is safe up to the first system write. After that keep all recovery data,
+        // including staged inputs for any MoveFileEx calls Windows has already accepted.
+        _registry.EnsureNoPendingFontMoves();
+        snapshot.Generated = package.GeneratedFiles;
+        snapshot.AddedRegistryValues = package.RegistryValuesToAdd;
         snapshot.Status = "deploying";
-        await _backup.SaveManifestAsync(snapshot, ct);
-        // Step 4: Update Registry (Fonts, FontLink, FontSubstitutes, WindowMetrics)
-        progress?.Report(new OperationProgress(68, "更新注册表", "正在更新 HKLM\\...\\Fonts 注册表项...") { CanCancel = false });
-        var removedReg = _registry.ApplyFontsRegistryChanges(
-            package.RegistryValuesToRemove,
-            package.FilesToRemove,
-            package.RegistryValuesToAdd);
-        snapshot.RemovedRegistryValues = removedReg;
+        var receipt = FontOperation.ForDeployment(snapshot);
+        ct.ThrowIfCancellationRequested();
+        progress?.Report(new(77, "更新注册表", "正在写入系统设置，无法取消。") { CanCancel = false });
+        await _backup.SaveManifestAsync(snapshot);
+        await receipt.SaveAsync(root, CancellationToken.None);
+        int updated = ApplySettings(package, snapshot, settings);
+        var (queued, hot) = DeployFiles(plan, settings, package.OutputDirectory, holding, work, progress);
 
-        int fontLinkUpdated = 0;
-        if (options.UpdateFontLink)
+        snapshot.Status = queued > 0 ? "prepared-pending-reboot" : "active";
+        await _backup.SaveManifestAsync(snapshot);
+        await receipt.CompleteAsync(root);
+        options.PrimaryFontDisplayName = settings.PrimaryFontDisplayName;
+        options.PrimaryFontInstalledFileName = settings.PrimaryFontInstalledFileName;
+
+        if (settings.ClearFontCache && queued + hot > 0)
         {
-            progress?.Report(new OperationProgress(72, "更新 FontLink", "正在将新字体置顶至 SystemLink 回退链..."));
-            fontLinkUpdated = _registry.PrependToFontLinkSystemLink(
-                options.PrimaryFontInstalledFileName,
-                options.PrimaryFontDisplayName);
+            progress?.Report(new(95, "清理字体缓存", "正在清理 Windows 字体缓存…") { CanCancel = false });
+            if (_acl.ClearAfterFontChange() is { } warning) snapshot.Note += warning;
         }
+        string summary = (queued > 0 ? $"待重启处理 {queued} 项。" : "") +
+                         (hot > 0 ? $"已立即处理 {hot} 项。" : "") +
+                         (plan.Skipped > 0 ? $"已跳过 {plan.Skipped} 个相同文件。" : "") + snapshot.Note;
+        progress?.Report(new(100, queued > 0 ? "等待重启" : "替换完成", summary) { CanCancel = false });
+        return new(snapshot, package, queued, hot, updated, queued > 0, summary);
+    }
 
-        if (options.UpdateFontSubstitutes)
+    private void ValidatePackage(GeneratedPackageResult package, CancellationToken ct)
+    {
+        var (bootFile, bootFamily) = _registry.ReadKernelFontAssoc();
+        if (bootFile != null && package.FilesToRemove.Contains(bootFile, StringComparer.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"不能移除系统启动字体 {bootFile}。");
+        foreach (var file in package.GeneratedFiles)
         {
-            progress?.Report(new OperationProgress(75, "更新 FontSubstitutes", "正在更新 MS Shell Dlg / MS Shell Dlg 2 映射..."));
-            _registry.UpdateFontSubstitutes(options.PrimaryFontDisplayName);
+            ct.ThrowIfCancellationRequested();
+            string path = Path.Combine(package.OutputDirectory, file.FileName);
+            if (file.Kind == "original-primary") SfntFont.ValidateFontFile(path);
+            if (!IncrementalBackup.Matches(path, file.Sha256)) throw new InvalidDataException($"暂存字体已变化：{file.FileName}");
+            if (string.Equals(file.FileName, bootFile, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(bootFamily)
+                && !SfntFont.ContainsWindowsFamilyName(path, bootFamily))
+                throw new InvalidOperationException($"{file.FileName} 缺少系统启动所需的字体族「{bootFamily}」。");
         }
+    }
 
+    private int ApplySettings(GeneratedPackageResult package, BackupManifest snapshot, ReplacementOptions options)
+    {
+        snapshot.RemovedRegistryValues = _registry.ApplyFontsRegistryChanges(package.RegistryValuesToRemove,
+            package.FilesToRemove, package.RegistryValuesToAdd);
+        string family = options.PrimaryFontDisplayName;
+        int updated = options.UpdateFontLink ? _registry.PrependToFontLinkSystemLink(options.PrimaryFontInstalledFileName, family) : 0;
+        if (options.UpdateFontSubstitutes) _registry.UpdateFontSubstitutes(family);
         if (options.SyncWindowMetrics)
         {
-            progress?.Report(new OperationProgress(78, "同步界面字体", "正在同步 6 项 WindowMetrics（noMeiryoUI 样式）..."));
-            try
-            {
-                _metrics.ApplyUniformFont(options.PrimaryFontDisplayName, sizePt: 9, weight: 400);
-            }
-            catch (Exception ex)
-            {
-                snapshot.Note = $"界面字体同步失败：{ex.Message}";
-            }
+            try { _metrics.ApplyUniformFont(family, sizePt: 9, weight: 400); }
+            catch (Exception ex) { snapshot.Note = $"界面字体同步失败：{ex.Message}"; }
         }
+        return updated;
+    }
 
-        // Step 5: Deploy font files (Boot-Atomic MoveFileEx or HotSwap with automatic fallback)
-        int bootScheduled = 0;
-        int hotSwapped = 0;
-
-        bool killExplorer = options.ExecutionMode == ExecutionMode.HotSwapWithBootFallback && options.KillExplorerOnHotSwap;
-        if (killExplorer && OperatingSystem.IsWindows())
+    private (int Queued, int Hot) DeployFiles(DeploymentPlan plan, ReplacementOptions settings,
+        string staging, string holding, WorkingDirectory work, IProgress<OperationProgress>? progress)
+    {
+        int queued = 0, hot = 0, total = plan.Install.Count + plan.Remove.Count;
+        bool immediate = settings.ExecutionMode == ExecutionMode.HotSwapWithBootFallback;
+        bool restartExplorer = false;
+        void Move(string name, string source, string destination)
         {
-            using var current = Process.GetCurrentProcess();
-            foreach (var p in Process.GetProcessesByName("explorer"))
+            progress?.Report(new(78 + 15.0 * (queued + hot) / total, "处理字体文件", name) { CanCancel = false });
+            string live = Path.Combine(AclAndCacheService.WindowsFontsDir, name);
+            if (File.Exists(live)) _acl.PrepareFileForReplacement(live);
+            if (immediate)
             {
-                using (p)
+                try { File.Move(source, destination, overwrite: true); hot++; return; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    try { if (p.SessionId == current.SessionId) p.Kill(); }
-                    catch (InvalidOperationException) { /* 进程已退出。 */ }
-                    catch (System.ComponentModel.Win32Exception) { /* 文件仍占用时转为重启替换。 */ }
+                    if (!File.Exists(source)) throw;
                 }
             }
+            BackupRestoreService.ScheduleBootMove(source, destination, replaceExisting: true);
+            if (Path.GetDirectoryName(source) == staging) work.Retain();
+            queued++;
         }
 
         try
         {
-            if (OperatingSystem.IsWindows())
+            if (total > 0 && immediate && settings.KillExplorerOnHotSwap)
             {
-                for (int i = 0; i < package.GeneratedFiles.Count; i++)
+                using var current = Process.GetCurrentProcess();
+                foreach (var process in Process.GetProcessesByName("explorer"))
                 {
-                    var gen = package.GeneratedFiles[i];
-                    double pct = 80 + (i * 12.0 / Math.Max(1, package.GeneratedFiles.Count));
-                    progress?.Report(new OperationProgress(pct, "部署字体文件", $"处理 {gen.FileName}..."));
-
-                    string src = Path.Combine(stageDir, gen.FileName);
-                    string dst = Path.Combine(AclAndCacheService.WindowsFontsDir, gen.FileName);
-
-                    if (File.Exists(dst)) _acl.PrepareFileForReplacement(dst);
-                    // Staged file ACL was already prepared & verified fail-closed in Step 3.5!
-
-                    if (options.ExecutionMode == ExecutionMode.HotSwapWithBootFallback && TryHotMove(src, dst))
+                    using (process)
                     {
-                        hotSwapped++;
-                    }
-                    else
-                    {
-                        BackupRestoreService.ScheduleBootMove(src, dst, replaceExisting: true);
-                        bootScheduled++;
-                    }
-                }
-
-                foreach (string rem in package.FilesToRemove)
-                {
-                    string cur = Path.Combine(AclAndCacheService.WindowsFontsDir, rem);
-                    if (!File.Exists(cur)) continue;
-                    _acl.PrepareFileForReplacement(cur);
-                    string dst = Path.Combine(removedHoldingDir, rem);
-
-                    if (options.ExecutionMode == ExecutionMode.HotSwapWithBootFallback && TryHotMove(cur, dst))
-                    {
-                        hotSwapped++;
-                    }
-                    else
-                    {
-                        BackupRestoreService.ScheduleBootMove(cur, dst, replaceExisting: true);
-                        bootScheduled++;
+                        if (process.SessionId != current.SessionId) continue;
+                        try { process.Kill(); restartExplorer = true; }
+                        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
                     }
                 }
             }
+            foreach (var file in plan.Install)
+                Move(file.FileName, Path.Combine(staging, file.FileName), Path.Combine(AclAndCacheService.WindowsFontsDir, file.FileName));
+            foreach (var name in plan.Remove)
+                Move(name, Path.Combine(AclAndCacheService.WindowsFontsDir, name), Path.Combine(holding, name));
         }
         finally
         {
-            if (killExplorer && OperatingSystem.IsWindows())
-            {
-                try { Process.Start("explorer.exe"); } catch { /* ignore */ }
-            }
+            if (restartExplorer) Process.Start("explorer.exe")?.Dispose();
         }
-
-        snapshot.Status = bootScheduled > 0 ? "prepared-pending-reboot" : "active";
-        await _backup.SaveManifestAsync(snapshot);
-        string latestPath = Path.Combine(options.OutputDataRoot, "latest-deployment.txt");
-        await BackupRestoreService.WriteAtomicAsync(latestPath, snapshot.Id);
-
-        // Step 6: Clear FontCache
-        if (options.ClearFontCache)
-        {
-            progress?.Report(new OperationProgress(95, "清理字体缓存", "正在清理 Windows FontCache 缓存文件..."));
-            _acl.ClearSystemFontCache();
-        }
-
-        string summary = $"已生成 {package.GeneratedFiles.Count} 个字体文件（重启前替换 {bootScheduled} 项，热替换 {hotSwapped} 项），" +
-                         $"清理斜体 {snapshot.Originals.Count(r => r.WasRemoved)} 项。" + snapshot.Note;
-        progress?.Report(new OperationProgress(100, "部署完成", summary));
-
-        return new DeploymentOutcome(
-            Snapshot: snapshot,
-            Package: package,
-            BootScheduledCount: bootScheduled,
-            HotSwappedCount: hotSwapped,
-            FontLinkChainsUpdated: fontLinkUpdated,
-            RebootRequired: true,
-            Summary: summary);
-    }
-
-    private static bool TryHotMove(string src, string dst)
-    {
-        try
-        {
-            File.Move(src, dst, overwrite: true);
-            return true;
-        }
-        catch
-        {
-            return false;
-        }
+        return (queued, hot);
     }
 }

@@ -245,8 +245,14 @@ public sealed partial class AclAndCacheService
     /// </summary>
     public (int DeletedCacheFiles, string Summary) ClearSystemFontCache()
     {
+        var result = ClearCache();
+        return (result.DeletedCacheFiles, result.Summary);
+    }
+
+    public (int DeletedCacheFiles, string Summary, string? Warning) ClearCache()
+    {
         if (!OperatingSystem.IsWindows())
-            return (0, "非 Windows 环境，跳过字体缓存清理。");
+            return (0, "非 Windows 环境，跳过字体缓存清理。", null);
 
         int deleted = 0;
         var stopped = new List<string>();
@@ -259,7 +265,16 @@ public sealed partial class AclAndCacheService
                 if (result.ExitCode == 0) stopped.Add(service);
                 else if (result.ExitCode is not (1060 or 1062)) warnings.Add($"{service} 停止失败（{result.ExitCode}）");
             }
-            if (stopped.Count > 0) Thread.Sleep(500);
+            foreach (string service in stopped)
+            {
+                var timer = Stopwatch.StartNew();
+                while (timer.Elapsed < TimeSpan.FromSeconds(4))
+                {
+                    var result = RegistryFontService.RunNative("sc.exe", ["query", service]);
+                    if (result.ExitCode != 0 || !result.Output.Contains("STOP_PENDING", StringComparison.OrdinalIgnoreCase)) break;
+                    Thread.Sleep(120);
+                }
+            }
             if (TryDeleteFile(Path.Combine(Environment.SystemDirectory, "FNTCACHE.DAT"))) deleted++;
             string winDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
             string svcCacheDir = Path.Combine(winDir, @"ServiceProfiles\LocalService\AppData\Local\FontCache");
@@ -276,7 +291,14 @@ public sealed partial class AclAndCacheService
                 if (result.ExitCode is not (0 or 1056)) warnings.Add($"{service} 启动失败（{result.ExitCode}）");
             }
         }
-        return (deleted, $"已清理 {deleted} 个缓存文件。" + string.Join("；", warnings));
+        string? warning = warnings.Count > 0 ? string.Join("；", warnings) : null;
+        return (deleted, $"已清理 {deleted} 个缓存文件。" + warning, warning);
+    }
+
+    internal string? ClearAfterFontChange()
+    {
+        try { return ClearCache().Warning; }
+        catch (Exception ex) { return $"字体文件已处理，但缓存清理失败：{ex.Message}"; }
     }
 
     public string GetFontCacheServiceStatus()
@@ -291,25 +313,19 @@ public sealed partial class AclAndCacheService
     public void TriggerSystemReboot(int delaySeconds = 5, string reason = "WinFontStudio 系统字体替换/还原生效重启")
     {
         if (!OperatingSystem.IsWindows()) return;
-        Process.Start(new ProcessStartInfo
-        {
-            FileName = "shutdown.exe",
-            Arguments = $"/r /t {delaySeconds} /f /c \"{reason}\"",
-            UseShellExecute = false,
-            CreateNoWindow = true
-        });
+        RequestRestart(["/r", "/t", delaySeconds.ToString(), "/f", "/c", reason]);
     }
 
     public void RebootToAdvancedStartup(int delaySeconds = 5)
     {
         if (!OperatingSystem.IsWindows()) return;
-        Process.Start(new ProcessStartInfo
-        {
-            FileName = "shutdown.exe",
-            Arguments = $"/r /o /f /t {delaySeconds}",
-            UseShellExecute = false,
-            CreateNoWindow = true
-        });
+        RequestRestart(["/r", "/o", "/f", "/t", delaySeconds.ToString()]);
+    }
+
+    private static void RequestRestart(string[] args)
+    {
+        var (code, output) = RegistryFontService.RunNative("shutdown.exe", args);
+        if (code != 0) throw new InvalidOperationException($"Windows 拒绝了重启请求（{code}）。{output}");
     }
 
     private static bool TryDeleteFile(string path)
