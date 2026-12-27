@@ -14,14 +14,14 @@
             <StackPanel x:Name="PageContent" Spacing="16" HorizontalAlignment="Left" Padding="0,0,12,24">
                 <StackPanel Spacing="4">
                     <TextBlock Text="界面字体微调" Style="{StaticResource TitleTextBlockStyle}" />
-                    <TextBlock Text="可统一设置，也可逐项调整。部分窗口需要重新打开才能看到变化。"
+                    <TextBlock Text="分项调整后点“应用修改”。上方的统一设置会覆盖全部 6 项。"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                 </StackPanel>
 
                 <!-- Unified "Set All" Bar (Classic noMeiryoUI signature UX) -->
                 <Border Style="{StaticResource SectionCardStyle}">
                     <StackPanel Spacing="12">
-                        <TextBlock Text="统一设置 6 项字体" Style="{StaticResource SubtitleTextBlockStyle}" />
+                        <TextBlock x:Name="UniformTitle" Text="统一设置" Style="{StaticResource SubtitleTextBlockStyle}" />
                         <Grid ColumnSpacing="12">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
@@ -39,7 +39,7 @@
                                 <ComboBoxItem Content="半粗 (600)" Tag="600" />
                                 <ComboBoxItem Content="粗体 (700)" Tag="700" />
                             </ComboBox>
-                            <Button Grid.Column="3" Content="应用到全部" Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Bottom" Click="ApplyUniform_Click" />
+                            <Button Grid.Column="3" x:Name="ApplyUniformButton" Content="应用到全部 6 项" Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Bottom" Click="ApplyUniform_Click" />
                         </Grid>
                     </StackPanel>
                 </Border>
@@ -57,8 +57,8 @@
 
                         <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,8,0,0">
                             <Button x:Name="ApplyChangesButton" Content="应用修改" Style="{StaticResource AccentButtonStyle}" Click="ApplyIndividual_Click" />
-                            <Button Content="恢复为微软雅黑 UI 9 pt" Click="RestoreDefaultMetrics_Click" />
-                            <Button Content="重新读取" ToolTipService.ToolTip="放弃未应用的修改，重新读取系统设置" Click="ReloadMetrics_Click" />
+                            <Button Content="全部设为微软雅黑 UI 9 pt" Click="RestoreDefaultMetrics_Click" />
+                            <Button x:Name="ReloadButton" Content="重新读取" ToolTipService.ToolTip="读取 Windows 当前设置" Click="ReloadMetrics_Click" />
                         </StackPanel>
                     </StackPanel>
                 </Border>

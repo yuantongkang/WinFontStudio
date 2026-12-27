@@ -72,21 +72,21 @@ public sealed class FontTargetEntry
         TargetCategory.CjkSystem => "宋体 / 黑体 / 等线",
         TargetCategory.TraditionalCjk => "繁体中文",
         TargetCategory.LegacyDialog => "经典对话框",
-        TargetCategory.WebAndOffice => "网页 / Office",
-        TargetCategory.Monospace => "等宽 / 终端",
-        TargetCategory.ItalicCleanup => "原版斜体",
+        TargetCategory.WebAndOffice => "网页与 Office",
+        TargetCategory.Monospace => "等宽字体",
+        TargetCategory.ItalicCleanup => "斜体文件",
         TargetCategory.ProtectedIcon => "受保护字体",
         _ => Category.ToString()
     };
 
     public string ActionLabel => Action switch
     {
-        TargetActionKind.ReplaceSingle => "替换为 TTF",
-        TargetActionKind.ReplaceTtc => "替换 TTC",
+        TargetActionKind.ReplaceSingle => "替换字体",
+        TargetActionKind.ReplaceTtc => "替换字体集",
         TargetActionKind.ReplaceVariable => "替换可变字体",
         TargetActionKind.AddVariable => "添加可变字体",
         TargetActionKind.AddOriginalSource => "添加原字体",
-        TargetActionKind.RemoveFile => "移除原文件",
+        TargetActionKind.RemoveFile => "移除文件",
         _ => Action.ToString()
     };
 }

@@ -13,7 +13,7 @@
 
         <StackPanel Grid.Row="0" Spacing="4">
             <TextBlock Text="系统字体清单" Style="{StaticResource TitleTextBlockStyle}" />
-            <TextBlock Text="勾选要处理的字体，再回到“替换系统字体”执行。切换预设会重选所有分类。"
+            <TextBlock Text="勾选后回到“替换系统字体”应用。切换预设会重置所有分类的勾选，保留单独指定的字体。"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
         </StackPanel>
 
@@ -29,7 +29,7 @@
                 <ComboBox x:Name="CategoryFilterBox" AutomationProperties.Name="字体分类" Grid.Column="1" HorizontalAlignment="Stretch" SelectionChanged="CategoryFilterBox_SelectionChanged" />
                 <TextBlock x:Name="SummaryText" Grid.Column="2" VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                 <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8">
-                    <Button Content="全量预设" Click="ApplyAggressive_Click" />
+                    <Button Content="全量替换" Click="ApplyAggressive_Click" />
                     <Button Content="界面预设" Click="ApplyCore_Click" />
                 </StackPanel>
             </Grid>

@@ -15,7 +15,7 @@
             <StackPanel Spacing="16" MaxWidth="1040" HorizontalAlignment="Stretch" Padding="0,0,12,24">
                 <StackPanel Spacing="4">
                     <TextBlock Text="验证与高级工具" Style="{StaticResource TitleTextBlockStyle}" />
-                    <TextBlock Text="重启后，核对字体映射和最近一次替换或还原的结果。"
+                    <TextBlock Text="重启后可在这里核对上次替换或还原的结果。"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                 </StackPanel>
 
@@ -23,7 +23,7 @@
                 <Border Style="{StaticResource SectionCardStyle}">
                     <StackPanel Spacing="10">
                         <TextBlock Text="字体示例" Style="{StaticResource SubtitleTextBlockStyle}" />
-                        <TextBlock Text="示例按左侧字体名显示。缺少的字符可能由其他字体补齐。"
+                        <TextBlock Text="缺字时，Windows 可能用其他字体补齐。"
                                    FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
 
                         <Border Style="{StaticResource SubCardStyle}">
@@ -48,7 +48,7 @@
                         <Grid>
                             <StackPanel>
                                 <TextBlock Text="当前字体映射" Style="{StaticResource SubtitleTextBlockStyle}" />
-                                <TextBlock Text="Windows 为各字体找到的文件和字重。"
+                                <TextBlock x:Name="MappingSummaryText" Text="正在读取字体映射…" TextWrapping="Wrap" Margin="0,0,108,0"
                                            FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             </StackPanel>
                             <Button x:Name="ProbeButton" Content="重新检测" HorizontalAlignment="Right" VerticalAlignment="Center" Click="ProbeDirectWrite_Click" />
@@ -64,7 +64,7 @@
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
                                         <TextBlock Grid.Column="0" Text="{Binding RequestedFamily}" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                        <TextBlock Grid.Column="1" Text="{Binding ResolvedFileName}" FontFamily="Consolas" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                        <TextBlock Grid.Column="1" Text="{Binding ResolvedFileName}" ToolTipService.ToolTip="{Binding ResolvedFullPath}" FontFamily="Consolas" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                                         <TextBlock Grid.Column="2" Text="{Binding StatusText}" TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                     </Grid>
                                 </DataTemplate>
@@ -111,7 +111,7 @@
 
                     <controls:SettingsExpander
                         Header="替换方式"
-                        Description="设置仅在本次运行期间有效。">
+                        Description="用于本次运行期间的字体替换。">
                         <controls:SettingsExpander.HeaderIcon>
                             <FontIcon Glyph="&#xE9F5;" />
                         </controls:SettingsExpander.HeaderIcon>
@@ -119,10 +119,10 @@
                             <controls:SettingsCard Header="替换模式">
                                 <RadioButtons x:Name="ExecModeRadios" SelectionChanged="ExecModeRadios_SelectionChanged">
                                     <RadioButton Tag="BootAtomic" Content="重启时替换" IsChecked="True" />
-                                    <RadioButton Tag="HotSwap" Content="立即替换，剩余文件重启时处理" />
+                                    <RadioButton Tag="HotSwap" Content="立即替换，被占用的文件留到重启时处理" />
                                 </RadioButtons>
                             </controls:SettingsCard>
-                            <controls:SettingsCard Header="重启文件资源管理器" Description="仅用于立即替换。已打开的文件夹窗口会关闭。">
+                            <controls:SettingsCard Header="重启文件资源管理器" Description="立即替换时关闭所有文件夹窗口。">
                                 <ToggleSwitch OnContent="开" OffContent="关" AutomationProperties.Name="重启文件资源管理器" x:Name="ToggleKillExplorer" Toggled="AdvancedOpt_Toggled" />
                             </controls:SettingsCard>
                             <controls:SettingsCard Header="优先使用 fontTools" Description="从可变字体生成所需的静态字重。">
@@ -142,7 +142,7 @@
 
                     <controls:SettingsCard
                         Header="恢复字体文件权限"
-                        Description="恢复上次操作中校验通过的字体文件的所有者和访问权限。">
+                        Description="只处理上次替换或还原后校验通过的文件。">
                         <controls:SettingsCard.HeaderIcon>
                             <FontIcon Glyph="&#xE72E;" />
                         </controls:SettingsCard.HeaderIcon>
@@ -159,8 +159,8 @@
                     </controls:SettingsCard>
 
                     <controls:SettingsCard
-                        Header="fontTools"
-                        Description="检查 Python 和 fontTools 是否可用">
+                        x:Name="FontToolsCard" Header="fontTools"
+                        Description="检测本机的 Python 和 fontTools。">
                         <controls:SettingsCard.HeaderIcon>
                             <FontIcon Glyph="&#xE943;" />
                         </controls:SettingsCard.HeaderIcon>
@@ -169,7 +169,7 @@
 
                     <controls:SettingsCard
                         Header="重启到 Windows 恢复环境"
-                        Description="无法正常还原时，可在恢复环境中运行备份目录里的 WinRE-Restore.cmd。">
+                        Description="从快照离线恢复字体文件。进入前请记下备份目录。">
                         <controls:SettingsCard.HeaderIcon>
                             <FontIcon Glyph="&#xE777;" />
                         </controls:SettingsCard.HeaderIcon>

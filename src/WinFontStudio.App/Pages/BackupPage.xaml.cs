@@ -16,18 +16,20 @@ public sealed class BackupRowViewModel
     public string Title => Manifest.IsGoldenBaseline
         ? "首次备份"
         : $"{Manifest.CreatedAtUtc.LocalDateTime:yyyy-MM-dd HH:mm:ss} · {SourceLabel}";
-    private string SourceLabel => Manifest.PresetName == "GoldenBaseline"
-        ? "首次备份" : $"更换为 {Manifest.SourceFontName} 前";
+    private string SourceLabel => Manifest.PresetName == "GoldenBaseline" ? "首次备份"
+        : string.IsNullOrWhiteSpace(Manifest.SourceFontName) ? "字体快照" : $"更换为 {Manifest.SourceFontName} 前";
+    public bool IsImported => Id.StartsWith("imported-", StringComparison.OrdinalIgnoreCase);
     public string BadgeText => Manifest.IsGoldenBaseline
         ? "已锁定"
-        : $"{FormatPreset(Manifest.PresetName)} · {FormatStatus(Manifest.Status)}";
+        : IsImported ? "导入的备份" : $"{FormatPreset(Manifest.PresetName)} · {FormatStatus(Manifest.Status)}";
     public string Subtitle
     {
         get
         {
             int reused = Manifest.Originals.Count(r => r.Reused);
-            string fonts = reused == 0 ? $"字体 {Manifest.Originals.Count} 个" : $"新存 {Manifest.Originals.Count - reused} 个 · 复用 {reused} 个";
-            return $"{fonts} · 注册表 {Manifest.RegistryBackupFiles.Count} 组 · 含恢复脚本";
+            string fonts = $"{Manifest.Originals.Count} 个字体文件";
+            if (reused > 0) fonts += $"（复用 {reused} 个）";
+            return $"{fonts} · {Manifest.RegistryBackupFiles.Count} 组注册表";
         }
     }
     public string PathText => Manifest.BackupDirectory;
@@ -37,7 +39,7 @@ public sealed class BackupRowViewModel
     {
         "GoldenBaseline" => "首次备份",
         "AggressiveFull" => "全量替换",
-        "CoreSystemUi" => "系统界面",
+        "CoreSystemUi" => "界面预设",
         "Custom" => "自定义",
         _ => string.IsNullOrWhiteSpace(preset) ? "自定义" : preset
     };
@@ -47,10 +49,10 @@ public sealed class BackupRowViewModel
         "baseline" => "首次备份",
         "prepared" => "已备份",
         "imported" => "已导入",
-        "deploying" => "替换未确认完成",
-        "prepared-pending-reboot" => "已安排重启时替换",
+        "deploying" => "替换结果待核验",
+        "prepared-pending-reboot" => "重启时替换",
         "active" => "已执行替换",
-        "restore-scheduled" => "已安排重启时还原",
+        "restore-scheduled" => "重启时还原",
         "restored" => "已还原",
         _ => status ?? string.Empty
     };
@@ -81,13 +83,15 @@ public sealed partial class BackupPage : Page
         {
             _backups = _service.ListBackups(AppState.Current.Options.OutputDataRoot);
             BackupListView.ItemsSource = _backups.Select(b => new BackupRowViewModel(b)).ToList();
-            HistoryHeader.Text = _backups.Count == 0 ? "暂无快照" : $"历史快照（{_backups.Count}）";
+            HistoryHeader.Text = _backups.Count == 0 ? "暂无备份" : $"全部备份（{_backups.Count}）";
             var baseline = _backups.FirstOrDefault(b => b.IsGoldenBaseline);
             BaselineStatusText.Text = baseline == null
-                ? "首次替换前会自动备份当前字体和注册表，也可以现在备份。"
+                ? "首次替换前会自动保存清单中的字体和相关注册表。"
                 : $"{baseline.CreatedAtUtc.LocalDateTime:yyyy-MM-dd HH:mm} · {baseline.Originals.Count} 个字体文件 · {baseline.RegistryBackupFiles.Count} 组注册表";
             BtnCreateBaseline.Visibility = baseline == null ? Visibility.Visible : Visibility.Collapsed;
-            BtnRestoreBaseline.IsEnabled = baseline != null;
+            BtnRestoreBaseline.Visibility = baseline == null ? Visibility.Collapsed : Visibility.Visible;
+            if (BtnRebootAfterRestore.Visibility == Visibility.Visible && !new RegistryFontService().HasPendingFontMoves())
+                BtnRebootAfterRestore.Visibility = Visibility.Collapsed;
             return true;
         }
         catch (Exception ex)
@@ -102,24 +106,22 @@ public sealed partial class BackupPage : Page
         await BackupBanner.RunAsync(PageScroll, action, async () =>
         {
             bool active = true;
-            bool writing = false;
             BackupProgressBar.Visibility = Visibility.Visible;
             BackupProgressBar.IsIndeterminate = true;
             BackupProgressBar.Value = 0;
-            var progress = new Progress<OperationProgress>(p =>
+            using var progress = new FontOperationProgress(p =>
             {
                 if (!active) return;
-                writing |= !p.CanCancel;
                 BackupProgressBar.IsIndeterminate = false;
                 BackupProgressBar.Value = p.Percent;
                 BackupBanner.Title = p.Stage;
                 BackupBanner.Message = p.Message;
             });
             try { await work(progress); }
-            catch (Exception ex) when (writing)
+            catch (Exception ex) when (progress.HasStartedWriting)
             {
                 BackupBanner.ShowStatus(InfoBarSeverity.Error, "还原未完成",
-                    $"{ex.Message} 部分更改可能已写入，请先到“验证与高级工具”重新核验。");
+                    $"部分更改可能已写入。请先到“验证与高级工具”重新核验。\n{ex.Message}");
             }
             finally
             {
@@ -154,15 +156,16 @@ public sealed partial class BackupPage : Page
 
     private async Task ConfirmAndRestoreAsync(BackupManifest manifest)
     {
-        bool imported = manifest.Id.StartsWith("imported-", StringComparison.OrdinalIgnoreCase);
+        var row = new BackupRowViewModel(manifest);
+        string source = manifest.IsGoldenBaseline ? $"首次备份 · {manifest.CreatedAtUtc.LocalDateTime:yyyy-MM-dd HH:mm:ss}" : row.Title;
+        string scope = row.IsImported
+            ? "将写入这份 ZIP 中的字体和注册表。请确认备份来源可信。"
+            : "将还原字体和注册表，同时撤销之后的本机替换。后来由本工具添加且内容未变的字体会被移除。";
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
-            Title = manifest.IsGoldenBaseline ? "还原到首次备份？" : "还原这个快照？",
-            Content = $"{new BackupRowViewModel(manifest).Title}\n{manifest.BackupDirectory}\n\n" +
-                      (imported ? "将用导入的字体和注册表覆盖本机设置。请确认备份来源可信。"
-                          : "将恢复当时的字体和注册表，并移除后来由本工具添加且未改动的字体。") +
-                      "如需替换文件，重启后生效。",
+            Title = row.IsImported ? "还原导入的备份？" : "还原到这个时间点？",
+            Content = $"{source}\n{row.Subtitle}\n\n{scope}\n如需更换文件，请按提示重启。",
             PrimaryButtonText = "还原",
             CloseButtonText = "取消",
             DefaultButton = ContentDialogButton.Close
@@ -180,11 +183,14 @@ public sealed partial class BackupPage : Page
                 return;
             }
             string title = result.RebootRequired ? "重启后完成还原" : "注册表已还原";
-            string files = result.RebootRequired ? $"待还原 {result.Replaced} 个字体，移除 {result.Removed} 个。" : "";
-            string registry = result.RegistryBranches > 0 ? $"已还原 {result.RegistryBranches} 组注册表。" : "";
+            var details = new List<string>();
+            if (result.Replaced > 0) details.Add($"待还原 {result.Replaced} 个文件");
+            if (result.Removed > 0) details.Add($"待移除 {result.Removed} 个文件");
+            if (result.RegistryBranches > 0) details.Add($"已恢复 {result.RegistryBranches} 组注册表");
+            if (result.Skipped > 0) details.Add($"跳过 {result.Skipped} 个相同文件");
             var severity = result.Warning != null ? InfoBarSeverity.Warning
                 : result.RebootRequired ? InfoBarSeverity.Informational : InfoBarSeverity.Success;
-            BackupBanner.ShowStatus(severity, title, $"{files}{registry}已跳过 {result.Skipped} 个相同文件。{result.Warning}");
+            BackupBanner.ShowStatus(severity, title, string.Join("，", details) + "。" + result.Warning);
         });
     }
 
@@ -257,7 +263,7 @@ public sealed partial class BackupPage : Page
         {
             XamlRoot = XamlRoot,
             Title = "永久删除这个快照？",
-            Content = $"{row.Title}\n{row.PathText}\n\n删除后无法从该快照还原。",
+            Content = $"{row.Title}\n{row.PathText}\n\n删除后将失去这个还原点。",
             PrimaryButtonText = "永久删除",
             CloseButtonText = "取消",
             DefaultButton = ContentDialogButton.Close

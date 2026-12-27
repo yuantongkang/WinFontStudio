@@ -18,7 +18,7 @@
             <StackPanel Spacing="16" MaxWidth="1020" HorizontalAlignment="Stretch" Padding="0,0,12,24">
                 <StackPanel Spacing="4">
                     <TextBlock Text="备份与还原" Style="{StaticResource TitleTextBlockStyle}" />
-                    <TextBlock Text="快照保存在每次替换之前。还原较早的快照也会撤销之后的替换。"
+                    <TextBlock Text="每次替换前自动保存快照。还原较早的本机快照也会撤销后来的替换。"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                 </StackPanel>
 

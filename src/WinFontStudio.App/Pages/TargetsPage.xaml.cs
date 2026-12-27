@@ -16,19 +16,18 @@ public sealed class TargetRowViewModel : INotifyPropertyChanged
     public string DisplayTitle => Model.DisplayTitle;
     public string Description => Model.Description;
     public string CategoryLabel => Model.CategoryLabel;
-    public string ActionLabel => Model.IsProtected ? "已锁定" : Model.ActionLabel;
+    public string ActionLabel => Model.IsProtected ? "已锁定" : Model.IsEnabled ? Model.ActionLabel : "保留";
     public bool CanToggle => !Model.IsProtected;
     public bool CanPickCustomSource => !Model.IsProtected && Model.Action != TargetActionKind.RemoveFile;
     public string SourceAction => Model.CustomSourceFilePath == null ? "指定字体" : "取消指定";
     public string CustomSourceHint => string.IsNullOrWhiteSpace(Model.CustomSourceFilePath)
         ? string.Empty
-        : $"指定字体：{Path.GetFileName(Model.CustomSourceFilePath)}";
+        : $"{(Model.IsEnabled ? "使用" : "勾选后使用")} {Path.GetFileName(Model.CustomSourceFilePath)}";
 
     public void SetSource(string? path)
     {
         Model.CustomSourceFilePath = path;
-        if (path != null) Model.IsEnabled = true;
-        PropertyChanged?.Invoke(this, new(nameof(IsEnabled)));
+        if (path != null) IsEnabled = true;
         PropertyChanged?.Invoke(this, new(nameof(SourceAction)));
         PropertyChanged?.Invoke(this, new(nameof(CustomSourceHint)));
     }
@@ -38,7 +37,11 @@ public sealed class TargetRowViewModel : INotifyPropertyChanged
         get => Model.IsEnabled;
         set
         {
-            if (!Model.IsProtected) Model.IsEnabled = value == true;
+            if (Model.IsProtected || Model.IsEnabled == (value == true)) return;
+            Model.IsEnabled = value == true;
+            PropertyChanged?.Invoke(this, new(nameof(IsEnabled)));
+            PropertyChanged?.Invoke(this, new(nameof(ActionLabel)));
+            PropertyChanged?.Invoke(this, new(nameof(CustomSourceHint)));
         }
     }
 }
@@ -56,8 +59,8 @@ public sealed partial class TargetsPage : Page
         ("经典对话框", TargetCategory.LegacyDialog),
         ("网页与 Office", TargetCategory.WebAndOffice),
         ("等宽字体", TargetCategory.Monospace),
-        ("原版斜体", TargetCategory.ItalicCleanup),
-        ("受保护字体（锁定）", TargetCategory.ProtectedIcon)
+        ("斜体文件", TargetCategory.ItalicCleanup),
+        ("图标和符号（已锁定）", TargetCategory.ProtectedIcon)
     };
 
     public TargetsPage()
@@ -65,7 +68,6 @@ public sealed partial class TargetsPage : Page
         InitializeComponent();
         CategoryFilterBox.ItemsSource = _filters.Select(f => f.Label).ToList();
         CategoryFilterBox.SelectedIndex = 0;
-        RefreshList();
     }
 
     private void RefreshList()
@@ -86,7 +88,7 @@ public sealed partial class TargetsPage : Page
     {
         string scope = AppState.Current.Options.Preset switch
         {
-            ReplacementPreset.AggressiveFull => "全量预设",
+            ReplacementPreset.AggressiveFull => "全量替换",
             ReplacementPreset.CoreSystemUi => "界面预设",
             _ => "自定义"
         };

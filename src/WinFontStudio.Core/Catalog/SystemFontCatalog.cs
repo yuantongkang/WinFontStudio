@@ -11,7 +11,7 @@ public static class SystemFontCatalog
             DisplayName: "OPPO Sans 4.0",
             Vendor: "OPPO",
             SizeHint: "15.6 MB · ZIP",
-            Description: "简繁中文，共 29,197 个字符。",
+            Description: "收录 29,197 个字符，支持简繁中文。",
             DownloadUrl: "https://coloroswebsitefs.coloros.com/coloroswebsite-coloros-com/website/20241126122233/OPPO_Sans_4.0.zip",
             RefererUrl: "https://www.coloros.com/",
             RecommendedHint: "可变字重 100–700",
@@ -19,9 +19,9 @@ public static class SystemFontCatalog
         new(
             Id: "harmonyos-sans",
             DisplayName: "HarmonyOS Sans（鸿蒙黑体）",
-            Vendor: "华为 Huawei",
+            Vendor: "华为",
             SizeHint: "49.7 MB · ZIP",
-            Description: "按系统字体的粗细匹配字重。",
+            Description: "包含多种字重，按目标字体的粗细选用。",
             DownloadUrl: "https://developer.huawei.com/images/download/general/HarmonyOS-Sans.zip",
             RefererUrl: "https://developer.huawei.com/",
             RecommendedHint: "Thin 至 Black",
@@ -29,7 +29,7 @@ public static class SystemFontCatalog
         new(
             Id: "misans",
             DisplayName: "MiSans（小米字体）",
-            Vendor: "小米 Xiaomi",
+            Vendor: "小米",
             SizeHint: "217 MB · ZIP",
             Description: "包含静态字体和可变字体，共 29,608 个字符。",
             DownloadUrl: "https://hyperos.mi.com/font-download/MiSans.zip",
@@ -48,18 +48,18 @@ public static class SystemFontCatalog
         new(
             Id: "lxgw-wenkai-screen",
             DisplayName: "霞鹜文楷 · 屏幕阅读版",
-            Vendor: "LXGW 开源",
+            Vendor: "LXGW",
             SizeHint: "24.9 MB · TTF",
             Description: "笔画比标准版稍粗。",
             DownloadUrl: "https://github.com/lxgw/LxgwWenKai-Screen/releases/latest/download/LXGWWenKaiScreen.ttf",
             RefererUrl: "https://github.com/",
-            RecommendedHint: "楷体 · 屏幕版"),
+            RecommendedHint: "楷体 · 加粗笔画"),
         new(
             Id: "lxgw-wenkai-regular",
             DisplayName: "霞鹜文楷 · 标准版",
-            Vendor: "LXGW 开源",
+            Vendor: "LXGW",
             SizeHint: "24.7 MB · TTF",
-            Description: "保留原版笔画粗细。",
+            Description: "笔画比屏幕阅读版细。",
             DownloadUrl: "https://github.com/lxgw/LxgwWenKai/releases/latest/download/LXGWWenKai-Regular.ttf",
             RefererUrl: "https://github.com/",
             RecommendedHint: "楷体 · 常规字重")
@@ -350,8 +350,8 @@ public static class SystemFontCatalog
     private static FontTargetEntry RemoveItalic(string fileName, string regValueName, bool coreDefault, bool aggressiveDefault) => new()
     {
         FileName = fileName,
-        DisplayTitle = $"清理斜体 {fileName}",
-        Description = "移除原版斜体文件，由系统自动合成斜体",
+        DisplayTitle = regValueName.Replace(" (TrueType)", ""),
+        Description = "移除后，程序可能用常规字形合成斜体。",
         Category = TargetCategory.ItalicCleanup,
         Action = TargetActionKind.RemoveFile,
         DefaultCoreEnabled = coreDefault,

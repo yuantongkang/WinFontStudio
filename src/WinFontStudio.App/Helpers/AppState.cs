@@ -18,10 +18,11 @@ public sealed class AppState
         if (selected.Count == 0) return "尚未选择要处理的字体";
         int remove = selected.Count(t => t.Action == TargetActionKind.RemoveFile);
         int custom = selected.Count(t => !string.IsNullOrEmpty(t.CustomSourceFilePath));
-        string summary = $"替换或添加 {selected.Count - remove} 项";
-        if (custom > 0) summary += $"（单独指定 {custom} 项）";
-        if (remove > 0) summary += $"，移除 {remove} 个斜体文件";
-        return summary;
+        var changes = new List<string>();
+        if (selected.Count > remove) changes.Add($"替换或添加 {selected.Count - remove} 项");
+        if (custom > 0) changes.Add($"其中单独指定 {custom} 项");
+        if (remove > 0) changes.Add($"移除 {remove} 个斜体文件");
+        return string.Join("，", changes);
     }
 
     public bool? GroupState(TargetCategory category)

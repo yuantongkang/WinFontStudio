@@ -22,7 +22,7 @@ public sealed partial class MainWindow
 
         using var cancel = new CancellationTokenSource();
         _updateTask = cancel;
-        UpdateItem.Content = "检查中 · 点击取消";
+        UpdateItem.Content = "检查中 · 取消";
         ToolTipService.SetToolTip(UpdateItem, "取消检查更新");
         string action = "检查更新";
         try
@@ -31,17 +31,19 @@ public sealed partial class MainWindow
             var current = new Version(assembly.Major, assembly.Minor, assembly.Build);
             var release = await _updates.CheckAsync(RuntimeInformation.OSArchitecture, cancel.Token);
             cancel.Token.ThrowIfCancellationRequested();
+            UpdateItem.Content = "检查更新";
+            ToolTipService.SetToolTip(UpdateItem, "检查 GitHub 正式版更新");
             var dialog = new ContentDialog { XamlRoot = RootGrid.XamlRoot, CloseButtonText = "关闭" };
             if (release.Version <= current)
             {
-                dialog.Title = "已是最新版本";
+                dialog.Title = release.Version == current ? "已是最新版本" : "暂无更新";
                 dialog.Content = $"当前版本 v{current}";
                 await dialog.ShowQueuedAsync(cancel.Token);
                 return;
             }
 
             dialog.Title = $"发现新版本 {release.Tag}";
-            dialog.Content = $"当前版本 v{current}。下载 {release.AssetName} 后会核对 SHA-256。\n\n加速下载依次尝试 gh-proxy.com、ghproxy.net 和 GitHub。";
+            dialog.Content = $"当前版本 v{current}。下载后会校验 {release.AssetName}。\n\n加速下载依次尝试 gh-proxy.com、ghproxy.net 和 GitHub。";
             dialog.PrimaryButtonText = "加速下载";
             dialog.SecondaryButtonText = "GitHub 直连";
             dialog.CloseButtonText = "稍后";
@@ -49,7 +51,7 @@ public sealed partial class MainWindow
             if (choice == ContentDialogResult.None) return;
 
             action = "下载更新";
-            UpdateItem.Content = "下载中 · 点击取消";
+            UpdateItem.Content = "下载中 · 取消";
             ToolTipService.SetToolTip(UpdateItem, "取消下载更新");
             bool downloading = true;
             var progress = new Progress<string>(message =>
@@ -62,16 +64,26 @@ public sealed partial class MainWindow
             var file = await _updates.DownloadAsync(release, folder, choice == ContentDialogResult.Primary, progress, cancel.Token);
             downloading = false;
             UpdateItem.Content = "校验通过";
+            ToolTipService.SetToolTip(UpdateItem, file);
             var done = new ContentDialog
             {
                 XamlRoot = RootGrid.XamlRoot, Title = $"{release.Tag} 已下载并通过校验",
-                Content = $"{file}\n\n关闭当前版本后，双击下载的文件启动新版。",
+                Content = $"{file}\n\n退出当前版本，再打开这个文件。",
                 PrimaryButtonText = "在文件夹中显示", CloseButtonText = "关闭"
             };
-            if (await done.ShowQueuedAsync(cancel.Token) == ContentDialogResult.Primary)
+            while (await done.ShowQueuedAsync(cancel.Token) == ContentDialogResult.Primary)
             {
-                action = "打开下载目录";
-                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{file}\"") { UseShellExecute = true });
+                try
+                {
+                    using var explorer = Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{file}\"") { UseShellExecute = true });
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    done.Title = "新版已保存，无法打开文件夹";
+                    done.Content = $"{file}\n\n{ex.Message}";
+                    done.PrimaryButtonText = "重试打开文件夹";
+                }
             }
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)

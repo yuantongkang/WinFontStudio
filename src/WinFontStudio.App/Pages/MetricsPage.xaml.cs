@@ -14,13 +14,25 @@ public sealed partial class MetricsPage : Page
     private readonly WindowMetricsService _service = new();
     private readonly RegistryFontService _registry = new();
     private WindowMetricsSnapshot _snapshot = new();
+    private bool _binding;
+    private bool _hasEdits;
+    private (string Font, double Size, int WeightIndex) _uniformValues;
     private readonly List<(WindowMetricFontItem Item, ComboBox FontBox, NumberBox SizeBox, ComboBox WeightBox)> _rowEditors = new();
 
     public MetricsPage()
     {
         InitializeComponent();
+        NavigationCacheMode = NavigationCacheMode.Required;
         PageScroll.SizeChanged += (_, e) => PageContent.Width = Math.Max(0, Math.Min(e.NewSize.Width, 980));
-        Reload(false);
+        UniformFontBox.RegisterPropertyChangedCallback(ComboBox.TextProperty, (_, _) => MarkEdited());
+        UniformSizeBox.RegisterPropertyChangedCallback(NumberBox.TextProperty, (_, _) => MarkEdited());
+        UniformWeightBox.SelectionChanged += (_, _) => MarkEdited();
+    }
+
+    protected override void OnNavigatedTo(NavigationEventArgs e)
+    {
+        base.OnNavigatedTo(e);
+        if (!_hasEdits) Reload(false);
     }
 
     private string[] LoadAvailableFonts()
@@ -48,11 +60,15 @@ public sealed partial class MetricsPage : Page
 
     private void LoadCurrentMetrics()
     {
-        _snapshot = _service.ReadCurrent();
-        RebuildRowEditors(LoadAvailableFonts());
-        DpiHintText.Text = $"{_snapshot.Dpi} DPI · {Math.Round(_snapshot.Dpi / 96.0 * 100)}%";
-        NavigationCacheMode = NavigationCacheMode.Disabled;
-        ApplyChangesButton.Content = "应用修改";
+        _binding = true;
+        try
+        {
+            _snapshot = _service.ReadCurrent();
+            RebuildRowEditors(LoadAvailableFonts());
+            _uniformValues = (UniformFontBox.Text, UniformSizeBox.Value, UniformWeightBox.SelectedIndex);
+        }
+        finally { _binding = false; }
+        MarkEdited();
     }
 
     private void RebuildRowEditors(string[] families)
@@ -142,25 +158,20 @@ public sealed partial class MetricsPage : Page
             TryApplyPreviewFont(preview, item.FontFamily);
             Grid.SetColumn(preview, 4);
 
-            fontBox.TextSubmitted += (_, args) =>
+            fontBox.RegisterPropertyChangedCallback(ComboBox.TextProperty, (_, _) =>
             {
-                TryApplyPreviewFont(preview, args.Text);
+                TryApplyPreviewFont(preview, fontBox.Text);
                 MarkEdited();
-            };
+            });
             weightBox.SelectionChanged += (_, _) =>
             {
                 MarkEdited();
                 if (weightBox.SelectedItem is ComboBoxItem { Tag: int weight })
                     preview.FontWeight = new Windows.UI.Text.FontWeight { Weight = (ushort)weight };
             };
-            fontBox.SelectionChanged += (_, _) =>
-            {
-                MarkEdited();
-                if (fontBox.SelectedItem is string s) TryApplyPreviewFont(preview, s);
-            };
+            sizeBox.RegisterPropertyChangedCallback(NumberBox.TextProperty, (_, _) => MarkEdited());
             sizeBox.ValueChanged += (_, args) =>
             {
-                MarkEdited();
                 if (args.NewValue is >= 6 and <= 36) preview.FontSize = args.NewValue * 96.0 / 72;
             };
 
@@ -188,11 +199,19 @@ public sealed partial class MetricsPage : Page
 
     private void MarkEdited()
     {
+        if (_binding || _rowEditors.Count == 0) return;
         int count = _rowEditors.Count(row => row.FontBox.Text?.Trim() != row.Item.FontFamily
-            || row.SizeBox.Value != row.Item.FontSizePt
+            || !double.TryParse(row.SizeBox.Text, out double size) || size != row.Item.FontSizePt
             || row.WeightBox.SelectedItem is ComboBoxItem { Tag: int w } && w != row.Item.FontWeight);
-        NavigationCacheMode = count > 0 ? NavigationCacheMode.Required : NavigationCacheMode.Disabled;
-        ApplyChangesButton.Content = count > 0 ? $"应用 {count} 项修改" : "应用修改";
+        bool uniformChanged = UniformFontBox.Text != _uniformValues.Font
+            || !double.TryParse(UniformSizeBox.Text, out double uniformSize) || uniformSize != _uniformValues.Size
+            || UniformWeightBox.SelectedIndex != _uniformValues.WeightIndex;
+        _hasEdits = count > 0 || uniformChanged;
+        ApplyChangesButton.IsEnabled = count > 0;
+        DpiHintText.Text = count > 0 ? $"{count} 项未应用" : $"{_snapshot.Dpi} DPI · {Math.Round(_snapshot.Dpi / 96.0 * 100)}%";
+        ReloadButton.Content = _hasEdits ? "放弃修改" : "重新读取";
+        ApplyUniformButton.Content = count > 0 ? "覆盖全部 6 项" : "应用到全部 6 项";
+        UniformTitle.Text = uniformChanged ? "统一设置 · 未应用" : "统一设置";
         MetricsBanner.IsOpen = false;
     }
 
@@ -202,14 +221,14 @@ public sealed partial class MetricsPage : Page
         size = 0;
         if (family.Length is 0 or > 31 || family.Any(char.IsControl))
         {
-            MetricsBanner.ShowStatus(InfoBarSeverity.Warning, $"{label}的字体名无效", "请输入 1 至 31 个字符。");
+            MetricsBanner.ShowStatus(InfoBarSeverity.Warning, label, "字体名应为 1 至 31 个字符。");
             fontBox.Focus(FocusState.Programmatic);
             return false;
         }
         if (!double.TryParse(sizeBox.Text, out double value) || !double.IsFinite(value)
             || value is < 6 or > 36 || value != Math.Truncate(value))
         {
-            MetricsBanner.ShowStatus(InfoBarSeverity.Warning, $"{label}的字号无效", "请输入 6 至 36 之间的整数。");
+            MetricsBanner.ShowStatus(InfoBarSeverity.Warning, label, "字号应为 6 至 36 之间的整数。");
             sizeBox.Focus(FocusState.Programmatic);
             return false;
         }
@@ -265,7 +284,7 @@ public sealed partial class MetricsPage : Page
             try { await Task.Run(apply); }
             catch (Exception ex)
             {
-                MetricsBanner.ShowStatus(InfoBarSeverity.Error, "界面字体未能全部应用", $"{ex.Message} 请重新读取系统设置。");
+                MetricsBanner.ShowStatus(InfoBarSeverity.Error, "界面字体未能全部应用", $"请重新读取系统设置。\n{ex.Message}");
                 return;
             }
             try { LoadCurrentMetrics(); }
@@ -279,9 +298,9 @@ public sealed partial class MetricsPage : Page
                 actual.FontSizePt == wanted.FontSizePt && actual.FontWeight == wanted.FontWeight && actual.IsItalic == wanted.IsItalic))
                 .Select(i => i.Label).ToList();
             if (different.Count > 0)
-                MetricsBanner.ShowStatus(InfoBarSeverity.Warning, "部分设置未生效", $"{string.Join("、", different)}已显示系统实际值。");
+                MetricsBanner.ShowStatus(InfoBarSeverity.Warning, "部分设置未生效", $"已按系统记录刷新{string.Join("、", different)}。");
             else
-                MetricsBanner.ShowStatus(InfoBarSeverity.Success, $"已应用 {requested.Items.Count} 项界面字体设置");
+                MetricsBanner.ShowStatus(InfoBarSeverity.Success, $"已应用 {requested.Items.Count} 项设置", "部分窗口需要重新打开。");
         });
     }
 
@@ -294,6 +313,10 @@ public sealed partial class MetricsPage : Page
             LoadCurrentMetrics();
             if (notify) MetricsBanner.ShowStatus(InfoBarSeverity.Informational, "已读取当前界面字体");
         }
-        catch (Exception ex) { MetricsBanner.ShowStatus(InfoBarSeverity.Error, "无法读取界面字体", ex.Message); }
+        catch (Exception ex)
+        {
+            ApplyChangesButton.IsEnabled = false;
+            MetricsBanner.ShowStatus(InfoBarSeverity.Error, "无法读取界面字体", ex.Message);
+        }
     }
 }

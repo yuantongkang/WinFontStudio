@@ -18,11 +18,17 @@ public sealed partial class RenderingPage : Page
     public RenderingPage()
     {
         InitializeComponent();
+        NavigationCacheMode = NavigationCacheMode.Required;
         PageScroll.SizeChanged += (_, e) => PageContent.Width = Math.Max(0, Math.Min(e.NewSize.Width, 980));
         ToggleSmoothing.Toggled += (_, _) => UpdateEditorState();
         SmoothingTypeBox.SelectionChanged += (_, _) => UpdateEditorState();
         OrientationBox.SelectionChanged += (_, _) => UpdateEditorState();
-        LoadCurrent();
+    }
+
+    protected override void OnNavigatedTo(NavigationEventArgs e)
+    {
+        base.OnNavigatedTo(e);
+        if (_current == null || !ApplyRenderButton.IsEnabled) LoadCurrent();
     }
 
     private bool LoadCurrent(bool afterWrite = false)
@@ -32,6 +38,7 @@ public sealed partial class RenderingPage : Page
             var snap = _service.ReadCurrent();
             _current = snap;
             BindSnapshot(snap);
+            RenderStatusBanner.IsOpen = false;
             MacTypeInfoBar.Severity = snap.MacTypeDetected ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
             MacTypeInfoBar.Message = snap.MacTypeDetected
                 ? $"已安装 MacType（{snap.MacTypeInstallPath}），部分应用可能使用它的渲染设置。"
@@ -43,6 +50,7 @@ public sealed partial class RenderingPage : Page
         {
             _current = null;
             ApplyRenderButton.IsEnabled = false;
+            ReloadButton.Content = "重新读取";
             MacTypeInfoBar.Message = "无法读取当前渲染设置。";
             RenderStatusBanner.ShowStatus(InfoBarSeverity.Warning,
                 afterWrite ? "无法核对写入结果" : "读取渲染设置失败", $"{ex.Message} 请点击“重新读取”。");
@@ -91,10 +99,14 @@ public sealed partial class RenderingPage : Page
         GammaLabel.Text = $"Gamma {GammaSlider.Value:0}";
         ClearTypeLevelLabel.Text = $"ClearType 强度 {ClearTypeLevelSlider.Value:0}";
         ContrastLabel.Text = $"对比度增强 {ContrastSlider.Value:0}";
+        bool wasChanged = ApplyRenderButton.IsEnabled;
         bool changed = _current != null && !Matches(_current, ReadFromUi());
         ApplyRenderButton.IsEnabled = changed;
-        NavigationCacheMode = changed ? NavigationCacheMode.Required : NavigationCacheMode.Disabled;
-        if (changed) RenderStatusBanner.IsOpen = false;
+        ReloadButton.Content = changed ? "放弃修改" : "重新读取";
+        if (changed && !wasChanged)
+            RenderStatusBanner.ShowStatus(InfoBarSeverity.Informational, "修改尚未应用", "点“应用到所有显示器”保存。");
+        else if (!changed && wasChanged)
+            RenderStatusBanner.IsOpen = false;
     }
 
     private async Task ApplyAsync(RenderingSettingsSnapshot requested)
@@ -121,11 +133,21 @@ public sealed partial class RenderingPage : Page
 
     private async void ApplyRender_Click(object sender, RoutedEventArgs e) => await ApplyAsync(ReadFromUi());
 
-    private async void PresetMacLike_Click(object sender, RoutedEventArgs e) =>
-        await ApplyAsync(RenderingTuningService.CreatePresetCrispMacLike());
+    private void PresetMacLike_Click(object sender, RoutedEventArgs e) =>
+        SelectPreset(RenderingTuningService.CreatePresetCrispMacLike());
 
-    private async void PresetWinDefault_Click(object sender, RoutedEventArgs e) =>
-        await ApplyAsync(RenderingTuningService.CreatePresetWindowsDefault());
+    private void PresetWinDefault_Click(object sender, RoutedEventArgs e) =>
+        SelectPreset(RenderingTuningService.CreatePresetWindowsDefault());
+
+    private void SelectPreset(RenderingSettingsSnapshot preset)
+    {
+        if (_current == null && !LoadCurrent()) return;
+        BindSnapshot(preset);
+        if (ApplyRenderButton.IsEnabled)
+            RenderStatusBanner.ShowStatus(InfoBarSeverity.Informational, "已选预设，尚未应用", $"Gamma {preset.FontSmoothingGamma} · 对比度 {preset.EnhancedContrastLevel}");
+        else
+            RenderStatusBanner.ShowStatus(InfoBarSeverity.Informational, "当前设置已与预设一致");
+    }
 
     private void ReloadRender_Click(object sender, RoutedEventArgs e)
     {

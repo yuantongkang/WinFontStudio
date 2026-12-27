@@ -18,9 +18,10 @@ public sealed partial class ReplacePage : Page
     private readonly FontPackageGenerator _generator = new();
     private readonly AclAndCacheService _acl = new();
     private bool _isInitialized;
-    private CancellationTokenSource? _cts;
+    private FontOperationProgress? _operation;
+    private bool _pendingRestart;
     private readonly Queue<string> _logLines = new();
-    private bool IsBusy => _cts != null;
+    private bool IsBusy => _operation != null;
 
     public ReplacePage()
     {
@@ -33,11 +34,20 @@ public sealed partial class ReplacePage : Page
     {
         base.OnNavigatedTo(e);
         _isInitialized = false;
+        StatusBanner.IsOpen = false;
+        RefreshPendingRestart();
         SyncOptionsFromState();
         if (AppState.Current.PrimarySourceFont != null && LoadedFontCard.Visibility != Visibility.Visible)
             RefreshLoadedFontUi();
         UpdatePlanSummary();
         _isInitialized = true;
+    }
+
+    private void RefreshPendingRestart()
+    {
+        try { _pendingRestart = new RegistryFontService().HasPendingFontMoves(); }
+        catch (Exception ex) { StatusBanner.ShowStatus(InfoBarSeverity.Warning, "无法读取待重启的操作", ex.Message); }
+        BtnRebootNow.Visibility = _pendingRestart ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void SyncOptionsFromState()
@@ -68,9 +78,13 @@ public sealed partial class ReplacePage : Page
         bool hasTargets = state.Targets.Any(t => t.IsEnabled && !t.IsProtected);
         bool hasFont = state.PrimarySourceFont != null;
         string scope = state.Options.Preset == ReplacementPreset.Custom ? "自定义 · " : "";
-        string next = hasFont ? "，并安装主字体。" : "。请先选择字体。";
-        PlanSummaryText.Text = hasTargets ? scope + state.DescribeSelection() + next : "请在系统字体清单中勾选要处理的字体。";
-        BtnDeploy.IsEnabled = BtnExportPack.IsEnabled = hasFont && hasTargets;
+        string summary = hasTargets ? scope + state.DescribeSelection() : "请在系统字体清单中勾选要处理的字体";
+        if (state.Options.Preset == ReplacementPreset.Custom) summary += "。切换预设会重置勾选，保留单独指定的字体";
+        if (!hasFont) summary += "。请先选择字体";
+        if (_pendingRestart) summary += "。上次操作需重启才能完成";
+        PlanSummaryText.Text = summary + "。";
+        BtnExportPack.IsEnabled = hasFont && hasTargets;
+        BtnDeploy.IsEnabled = hasFont && hasTargets && !_pendingRestart;
     }
 
     private bool RefreshLoadedFontUi()
@@ -84,7 +98,9 @@ public sealed partial class ReplacePage : Page
 
         LoadedFontCard.Visibility = Visibility.Visible;
         LoadedFontTitle.Text = $"{font.FamilyName} ({font.FileName})";
-        LoadedFontMeta.Text = $"{font.FormatSummary} · 简体样字：{(font.Coverage.SupportsSimplifiedChinese ? "齐全" : "有缺字")} · 繁体样字：{(font.Coverage.SupportsTraditionalChinese ? "齐全" : "有缺字")}";
+        LoadedFontMeta.Text = font.FormatSummary;
+        if (!font.Coverage.SupportsSimplifiedChinese) LoadedFontMeta.Text += " · 简体样字有缺字";
+        if (!font.Coverage.SupportsTraditionalChinese) LoadedFontMeta.Text += " · 繁体样字有缺字";
         LoadedWeightsBadge.Text = AppState.Current.AdditionalWeights.Count > 0
             ? $"{AppState.Current.AdditionalWeights.Count + 1} 个字重"
             : (font.IsVariableFont ? "可变字体" : "单字重");
@@ -127,7 +143,9 @@ public sealed partial class ReplacePage : Page
         {
             string cacheRoot = Path.Combine(AppState.Current.Options.OutputDataRoot, "Downloads");
             AppendLog($"开始下载 {preset.DisplayName}");
-            ShowLoadedFont(await _downloader.DownloadPresetAsync(preset, cacheRoot, progress, ct));
+            var bundle = await _downloader.DownloadPresetAsync(preset, cacheRoot, progress, ct);
+            ct.ThrowIfCancellationRequested();
+            ShowLoadedFont(bundle);
         });
     }
 
@@ -154,7 +172,9 @@ public sealed partial class ReplacePage : Page
         {
             string cacheDir = Path.Combine(AppState.Current.Options.OutputDataRoot, "Downloads", $"custom-{DateTime.Now:HHmmss}");
             AppendLog($"开始下载 {uri.Host}");
-            ShowLoadedFont(await _downloader.DownloadAndLoadBundleAsync(url, cacheDir, null, null, progress, ct));
+            var bundle = await _downloader.DownloadAndLoadBundleAsync(url, cacheDir, null, null, progress, ct);
+            ct.ThrowIfCancellationRequested();
+            ShowLoadedFont(bundle);
         });
     }
 
@@ -251,8 +271,9 @@ public sealed partial class ReplacePage : Page
         {
             XamlRoot = XamlRoot,
             Title = $"使用“{primary.FamilyName}”替换系统字体？",
-            Content = $"{AppState.Current.DescribeSelection()}，并安装主字体。\n\n" +
-                      $"将先备份字体和注册表。{timing}开始写入系统设置后无法取消。",
+            Content = $"{AppState.Current.DescribeSelection()}。另安装 {primary.FamilyName}。\n" +
+                      (plan.Options.SyncWindowMetrics ? "标题栏、菜单等 6 项将统一改为 9 pt 常规。\n" : "") +
+                      $"\n先备份字体和注册表。{timing}写入系统设置后无法取消。",
             PrimaryButtonText = "备份并替换",
             CloseButtonText = "取消",
             DefaultButton = ContentDialogButton.Close
@@ -263,9 +284,11 @@ public sealed partial class ReplacePage : Page
         {
             var outcome = await Task.Run(() => _deployer.DeployAsync(
                 primary, plan.Weights, plan.Targets, plan.Options, progress, ct), ct);
-            BtnRebootNow.Visibility = outcome.RebootRequired ? Visibility.Visible : Visibility.Collapsed;
-            string title = outcome.RebootRequired ? "重启后完成替换"
-                : outcome.HotSwappedCount > 0 ? "字体已替换" : "字体文件已一致";
+            _pendingRestart = outcome.RebootRequired;
+            BtnRebootNow.Visibility = _pendingRestart ? Visibility.Visible : Visibility.Collapsed;
+            UpdatePlanSummary();
+            string title = outcome.RebootRequired ? $"重启后完成替换 · {primary.FamilyName}"
+                : outcome.HotSwappedCount > 0 ? "字体已替换" : "字体文件与所选内容一致";
             var severity = outcome.Snapshot.Note != null ? InfoBarSeverity.Warning
                 : outcome.RebootRequired ? InfoBarSeverity.Informational : InfoBarSeverity.Success;
             StatusBanner.ShowStatus(severity, title, outcome.Summary);
@@ -306,11 +329,10 @@ public sealed partial class ReplacePage : Page
 
     private void CancelTask_Click(object sender, RoutedEventArgs e)
     {
-        if (_cts == null || !BtnCancelTask.IsEnabled) return;
+        if (_operation?.TryCancel() != true) return;
         BtnCancelTask.IsEnabled = false;
         StatusBanner.Title = "正在取消…";
         StatusBanner.Message = "";
-        _cts.Cancel();
     }
 
     private async void RebootNow_Click(object sender, RoutedEventArgs e) =>
@@ -319,58 +341,57 @@ public sealed partial class ReplacePage : Page
     private async Task RunBusyAsync(string action, Func<IProgress<OperationProgress>, CancellationToken, Task> work)
     {
         if (IsBusy) return;
-        using var current = new CancellationTokenSource();
-        _cts = current;
         BtnCancelTask.Visibility = Visibility.Visible;
         BtnCancelTask.IsEnabled = true;
         TaskProgressBar.IsIndeterminate = true;
         TaskProgressBar.Value = 0;
         TaskProgressBar.Visibility = Visibility.Visible;
         string lastStage = "";
-        bool writing = false;
-        var progress = new Progress<OperationProgress>(p =>
+        bool active = true;
+        using var progress = new FontOperationProgress(UpdateProgress);
+        _operation = progress;
+
+        void UpdateProgress(OperationProgress p)
         {
-            if (current != _cts) return;
-            if (!p.CanCancel)
-            {
-                writing = true;
-                BtnCancelTask.IsEnabled = false;
-            }
-            if (current.IsCancellationRequested && !writing) return;
+            if (!active || _operation == null || _operation.Token.IsCancellationRequested) return;
+            if (_operation.HasStartedWriting) BtnCancelTask.Visibility = Visibility.Collapsed;
             TaskProgressBar.IsIndeterminate = p.Percent <= 0;
             TaskProgressBar.Value = Math.Clamp(p.Percent, TaskProgressBar.Value, 100);
             StatusBanner.Title = TaskProgressBar.IsIndeterminate ? p.Stage : $"{p.Stage} · {TaskProgressBar.Value:0}%";
             StatusBanner.Message = p.Message;
             if (lastStage != p.Stage || p.Stage is not ("下载字体" or "备份字体")) AppendLog(p.Message);
             lastStage = p.Stage;
-        });
+        }
         try
         {
             await StatusBanner.RunAsync(PageScroll, action, async () =>
             {
                 try
                 {
-                    await work(progress, current.Token);
+                    await work(progress, progress.Token);
                 }
-                catch (OperationCanceledException) when (current.IsCancellationRequested && !writing)
+                catch (OperationCanceledException) when (progress.Token.IsCancellationRequested)
                 {
                     StatusBanner.ShowStatus(InfoBarSeverity.Informational, $"已取消{action}");
                 }
-                catch (OperationCanceledException) when (!writing)
+                catch (OperationCanceledException) when (!progress.HasStartedWriting)
                 {
                     StatusBanner.ShowStatus(InfoBarSeverity.Error, $"{action}超时", "请检查网络后重试。");
                 }
-                catch (Exception ex) when (writing)
+                catch (Exception ex) when (progress.HasStartedWriting)
                 {
+                    RefreshPendingRestart();
+                    UpdatePlanSummary();
                     StatusBanner.ShowStatus(InfoBarSeverity.Error, "替换未完成",
-                        $"{ex.Message} 部分更改可能已写入，请先到“验证与高级工具”重新核验。");
+                        $"部分更改可能已写入。请先到“验证与高级工具”重新核验。\n{ex.Message}");
                 }
             });
             AppendLog($"{StatusBanner.Title} {StatusBanner.Message}".TrimEnd());
         }
         finally
         {
-            _cts = null;
+            active = false;
+            _operation = null;
             BtnCancelTask.Visibility = Visibility.Collapsed;
             TaskProgressBar.Visibility = Visibility.Collapsed;
             TaskProgressBar.IsIndeterminate = false;

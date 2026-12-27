@@ -14,20 +14,20 @@
             <StackPanel x:Name="PageContent" Spacing="16" HorizontalAlignment="Left" Padding="0,0,12,24">
                 <StackPanel Spacing="4">
                     <TextBlock Text="字体渲染与平滑" Style="{StaticResource TitleTextBlockStyle}" />
-                    <TextBlock Text="强度和对比度取自显示器 1。应用后，所有显示器都会使用同一组设置。"
+                    <TextBlock Text="强度和对比度取自显示器 1。修改会应用到所有显示器。"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                 </StackPanel>
 
-                <InfoBar x:Name="MacTypeInfoBar" IsOpen="True" IsClosable="False" Severity="Informational" Title="渲染状态" />
+                <InfoBar x:Name="MacTypeInfoBar" IsOpen="True" IsClosable="False" Severity="Informational" Title="当前设置" />
 
                 <!-- Quick Presets -->
                 <Border Style="{StaticResource SectionCardStyle}">
                     <StackPanel Spacing="12">
-                        <TextBlock Text="立即应用预设" Style="{StaticResource SubtitleTextBlockStyle}" />
+                        <TextBlock Text="选择预设" Style="{StaticResource SubtitleTextBlockStyle}" />
                         <StackPanel Orientation="Horizontal" Spacing="12">
-                            <Button Content="高对比度（Gamma 1800 · 对比度 80）" Style="{StaticResource AccentButtonStyle}" Click="PresetMacLike_Click" />
+                            <Button Content="增强（Gamma 1800 · 对比度 80）" Style="{StaticResource AccentButtonStyle}" Click="PresetMacLike_Click" />
                             <Button Content="标准（Gamma 1200 · 对比度 50）" Click="PresetWinDefault_Click" />
-                            <Button Content="重新读取" Click="ReloadRender_Click" />
+                            <Button x:Name="ReloadButton" Content="重新读取" Click="ReloadRender_Click" />
                         </StackPanel>
                     </StackPanel>
                 </Border>
@@ -35,7 +35,7 @@
                 <!-- Detailed Tuning Controls -->
                 <Border Style="{StaticResource SectionCardStyle}">
                     <StackPanel Spacing="16">
-                        <TextBlock Text="详细参数" Style="{StaticResource SubtitleTextBlockStyle}" />
+                        <TextBlock Text="调整参数" Style="{StaticResource SubtitleTextBlockStyle}" />
 
                         <Grid ColumnSpacing="24" RowSpacing="14">
                             <Grid.ColumnDefinitions>
@@ -56,8 +56,8 @@
                             </ComboBox>
 
                             <ComboBox x:Name="OrientationBox" Grid.Row="1" Grid.Column="0" Header="子像素排列" HorizontalAlignment="Stretch">
-                                <ComboBoxItem Content="RGB（常见显示器）" Tag="1" />
-                                <ComboBoxItem Content="BGR（少数面板）" Tag="0" />
+                                <ComboBoxItem Content="RGB" Tag="1" />
+                                <ComboBoxItem Content="BGR" Tag="0" />
                             </ComboBox>
 
                             <StackPanel Grid.Row="1" Grid.Column="1" Spacing="4">
@@ -76,14 +76,14 @@
                             </StackPanel>
                         </Grid>
 
-                        <Button x:Name="ApplyRenderButton" Content="应用修改" Style="{StaticResource AccentButtonStyle}" Click="ApplyRender_Click" />
+                        <Button x:Name="ApplyRenderButton" Content="应用到所有显示器" Style="{StaticResource AccentButtonStyle}" Click="ApplyRender_Click" />
                     </StackPanel>
                 </Border>
 
                 <!-- Light & Dark Side-by-Side Live Readability Preview -->
                 <Border Style="{StaticResource SectionCardStyle}">
                     <StackPanel Spacing="12">
-                        <TextBlock Text="深浅背景示例" Style="{StaticResource SubtitleTextBlockStyle}" />
+                        <TextBlock Text="文字样本" Style="{StaticResource SubtitleTextBlockStyle}" />
                         <Grid ColumnSpacing="12">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
@@ -94,7 +94,7 @@
                                 <StackPanel Spacing="8">
                                     <TextBlock Text="浅色背景" Foreground="#666666" FontSize="11" />
                                     <TextBlock Text="12 px　设置、文件资源管理器 0123456789" Foreground="#1A1A1A" FontSize="12" TextWrapping="Wrap" />
-                                    <TextBlock Text="14 px　今天是 6 月 18 日，星期三。" Foreground="#1A1A1A" FontSize="14" TextWrapping="Wrap" />
+                                    <TextBlock Text="14 px　星期三　18:30　75%" Foreground="#1A1A1A" FontSize="14" TextWrapping="Wrap" />
                                     <TextBlock Text="18 px　Windows 11 显示设置" Foreground="#111111" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
                                     <TextBlock Text="24 px　字体 Aa 0123456789" Foreground="#000000" FontSize="24" TextWrapping="Wrap" />
                                 </StackPanel>
@@ -104,7 +104,7 @@
                                 <StackPanel Spacing="8">
                                     <TextBlock Text="深色背景" Foreground="#A0A0A0" FontSize="11" />
                                     <TextBlock Text="12 px　设置、文件资源管理器 0123456789" Foreground="#F0F0F0" FontSize="12" TextWrapping="Wrap" />
-                                    <TextBlock Text="14 px　今天是 6 月 18 日，星期三。" Foreground="#F5F5F5" FontSize="14" TextWrapping="Wrap" />
+                                    <TextBlock Text="14 px　星期三　18:30　75%" Foreground="#F5F5F5" FontSize="14" TextWrapping="Wrap" />
                                     <TextBlock Text="18 px　Windows 11 显示设置" Foreground="#FFFFFF" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
                                     <TextBlock Text="24 px　字体 Aa 0123456789" Foreground="#FFFFFF" FontSize="24" TextWrapping="Wrap" />
                                 </StackPanel>
