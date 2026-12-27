@@ -1,6 +1,8 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Navigation;
+using WinFontStudio.App.Helpers;
 using WinFontStudio.Core.Models;
 using WinFontStudio.Core.Services;
 
@@ -10,32 +12,55 @@ public sealed partial class RenderingPage : Page
 {
     private readonly RenderingTuningService _service = new();
 
+    private RenderingSettingsSnapshot? _current;
+    private bool _binding;
+
     public RenderingPage()
     {
         InitializeComponent();
         PageScroll.SizeChanged += (_, e) => PageContent.Width = Math.Max(0, Math.Min(e.NewSize.Width, 980));
+        ToggleSmoothing.Toggled += (_, _) => UpdateEditorState();
+        SmoothingTypeBox.SelectionChanged += (_, _) => UpdateEditorState();
+        OrientationBox.SelectionChanged += (_, _) => UpdateEditorState();
         LoadCurrent();
     }
 
-    private void LoadCurrent()
+    private bool LoadCurrent(bool afterWrite = false)
     {
-        var snap = _service.ReadCurrent();
-        BindSnapshot(snap);
-        MacTypeInfoBar.Severity = snap.MacTypeDetected ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
-        MacTypeInfoBar.Message = snap.MacTypeDetected
-            ? $"{snap.MacTypeServiceStatus}：{snap.MacTypeInstallPath}。同时启用 MacType 时可能相互影响，请先确认兼容性。"
-            : snap.MacTypeServiceStatus ?? "当前使用 Windows 自带的 ClearType / DirectWrite 渲染。";
+        try
+        {
+            var snap = _service.ReadCurrent();
+            _current = snap;
+            BindSnapshot(snap);
+            MacTypeInfoBar.Severity = snap.MacTypeDetected ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
+            MacTypeInfoBar.Message = snap.MacTypeDetected
+                ? $"已安装 MacType（{snap.MacTypeInstallPath}），部分应用可能使用它的渲染设置。"
+                : !snap.FontSmoothingEnabled ? "字体平滑已关闭。"
+                : snap.FontSmoothingType == 1 ? "灰度抗锯齿" : "ClearType 子像素";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _current = null;
+            ApplyRenderButton.IsEnabled = false;
+            MacTypeInfoBar.Message = "无法读取当前渲染设置。";
+            RenderStatusBanner.ShowStatus(InfoBarSeverity.Warning,
+                afterWrite ? "无法核对写入结果" : "读取渲染设置失败", $"{ex.Message} 请点击“重新读取”。");
+            return false;
+        }
     }
 
     private void BindSnapshot(RenderingSettingsSnapshot snap)
     {
+        _binding = true;
         ToggleSmoothing.IsOn = snap.FontSmoothingEnabled;
         SmoothingTypeBox.SelectedIndex = snap.FontSmoothingType == 1 ? 0 : 1;
         OrientationBox.SelectedIndex = snap.FontSmoothingOrientation == 0 ? 1 : 0;
         GammaSlider.Value = Math.Clamp(snap.FontSmoothingGamma, 1000, 2200);
         ClearTypeLevelSlider.Value = Math.Clamp(snap.ClearTypeLevel, 0, 100);
         ContrastSlider.Value = Math.Clamp(snap.EnhancedContrastLevel, 0, 100);
-        UpdateSliderLabels();
+        _binding = false;
+        UpdateEditorState();
     }
 
     private RenderingSettingsSnapshot ReadFromUi() => new()
@@ -48,60 +73,62 @@ public sealed partial class RenderingPage : Page
         EnhancedContrastLevel = (int)Math.Round(ContrastSlider.Value)
     };
 
-    private void Slider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e) => UpdateSliderLabels();
+    private void Slider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e) => UpdateEditorState();
 
-    private void UpdateSliderLabels()
+    private static bool Matches(RenderingSettingsSnapshot a, RenderingSettingsSnapshot b) =>
+        a.FontSmoothingEnabled == b.FontSmoothingEnabled && a.FontSmoothingType == b.FontSmoothingType &&
+        a.FontSmoothingOrientation == b.FontSmoothingOrientation && a.FontSmoothingGamma == b.FontSmoothingGamma &&
+        a.ClearTypeLevel == b.ClearTypeLevel && a.EnhancedContrastLevel == b.EnhancedContrastLevel;
+
+    private void UpdateEditorState()
     {
-        if (GammaLabel == null || ClearTypeLevelLabel == null || ContrastLabel == null
-            || GammaSlider == null || ClearTypeLevelSlider == null || ContrastSlider == null)
+        if (_binding || ApplyRenderButton == null) return;
+        bool enabled = ToggleSmoothing.IsOn;
+        bool clearType = enabled && SmoothingTypeBox.SelectedIndex == 1;
+        SmoothingTypeBox.IsEnabled = enabled;
+        OrientationBox.IsEnabled = GammaSlider.IsEnabled = ClearTypeLevelSlider.IsEnabled = clearType;
+        ContrastSlider.IsEnabled = enabled;
+        GammaLabel.Text = $"Gamma {GammaSlider.Value:0}";
+        ClearTypeLevelLabel.Text = $"ClearType 强度 {ClearTypeLevelSlider.Value:0}";
+        ContrastLabel.Text = $"对比度增强 {ContrastSlider.Value:0}";
+        bool changed = _current != null && !Matches(_current, ReadFromUi());
+        ApplyRenderButton.IsEnabled = changed;
+        NavigationCacheMode = changed ? NavigationCacheMode.Required : NavigationCacheMode.Disabled;
+        if (changed) RenderStatusBanner.IsOpen = false;
+    }
+
+    private async Task ApplyAsync(RenderingSettingsSnapshot requested)
+    {
+        await RenderStatusBanner.RunAsync(PageScroll, "应用渲染设置", async () =>
         {
-            return;
-        }
-        GammaLabel.Text = $"笔画粗细 Gamma：{(int)Math.Round(GammaSlider.Value)}";
-        ClearTypeLevelLabel.Text = $"ClearType 强度：{(int)Math.Round(ClearTypeLevelSlider.Value)}";
-        ContrastLabel.Text = $"对比度增强：{(int)Math.Round(ContrastSlider.Value)}";
+            try { await Task.Run(() => _service.Apply(requested)); }
+            catch (Exception ex)
+            {
+                bool read = LoadCurrent(afterWrite: true);
+                string next = read ? "已重新读取系统设置。" : "请重新读取系统设置。";
+                RenderStatusBanner.ShowStatus(InfoBarSeverity.Error, "渲染设置未能全部应用", $"{ex.Message} {next}");
+                return;
+            }
+            if (!LoadCurrent(afterWrite: true)) return;
+            if (!Matches(_current!, requested))
+            {
+                RenderStatusBanner.ShowStatus(InfoBarSeverity.Warning, "部分设置未生效", "已显示 Windows 返回的参数。");
+                return;
+            }
+            RenderStatusBanner.ShowStatus(InfoBarSeverity.Success, "已应用渲染设置", "部分应用需要重新打开才能看到变化。");
+        });
     }
 
-    private void ApplyRender_Click(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            var cfg = ReadFromUi();
-            _service.Apply(cfg);
-            ShowBanner(InfoBarSeverity.Success, "渲染参数已应用",
-                $"Gamma {cfg.FontSmoothingGamma} · 对比度 {cfg.EnhancedContrastLevel}。部分应用重新打开后生效。");
-        }
-        catch (Exception ex)
-        {
-            ShowBanner(InfoBarSeverity.Error, "应用失败", ex.Message);
-        }
-    }
+    private async void ApplyRender_Click(object sender, RoutedEventArgs e) => await ApplyAsync(ReadFromUi());
 
-    private void PresetMacLike_Click(object sender, RoutedEventArgs e)
-    {
-        var preset = RenderingTuningService.CreatePresetCrispMacLike();
-        BindSnapshot(preset);
-        ApplyRender_Click(sender, e);
-    }
+    private async void PresetMacLike_Click(object sender, RoutedEventArgs e) =>
+        await ApplyAsync(RenderingTuningService.CreatePresetCrispMacLike());
 
-    private void PresetWinDefault_Click(object sender, RoutedEventArgs e)
-    {
-        var preset = RenderingTuningService.CreatePresetWindowsDefault();
-        BindSnapshot(preset);
-        ApplyRender_Click(sender, e);
-    }
+    private async void PresetWinDefault_Click(object sender, RoutedEventArgs e) =>
+        await ApplyAsync(RenderingTuningService.CreatePresetWindowsDefault());
 
     private void ReloadRender_Click(object sender, RoutedEventArgs e)
     {
-        LoadCurrent();
-        ShowBanner(InfoBarSeverity.Informational, "已刷新", "已重新读取当前渲染参数。");
-    }
-
-    private void ShowBanner(InfoBarSeverity severity, string title, string message)
-    {
-        RenderStatusBanner.Severity = severity;
-        RenderStatusBanner.Title = title;
-        RenderStatusBanner.Message = message;
-        RenderStatusBanner.IsOpen = true;
+        if (LoadCurrent()) RenderStatusBanner.ShowStatus(InfoBarSeverity.Informational, "已读取当前渲染设置");
     }
 }

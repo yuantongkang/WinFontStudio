@@ -14,10 +14,12 @@ public sealed class BackupRowViewModel
 
     public string Id => Manifest.Id;
     public string Title => Manifest.IsGoldenBaseline
-        ? "系统原版字体备份"
-        : $"{Manifest.CreatedAtUtc.LocalDateTime:yyyy-MM-dd HH:mm:ss} · {Manifest.SourceFontName}";
+        ? "首次备份"
+        : $"{Manifest.CreatedAtUtc.LocalDateTime:yyyy-MM-dd HH:mm:ss} · {SourceLabel}";
+    private string SourceLabel => Manifest.PresetName == "GoldenBaseline"
+        ? "首次备份" : $"更换为 {Manifest.SourceFontName} 前";
     public string BadgeText => Manifest.IsGoldenBaseline
-        ? "原始微软字体 · 已锁定"
+        ? "已锁定"
         : $"{FormatPreset(Manifest.PresetName)} · {FormatStatus(Manifest.Status)}";
     public string Subtitle
     {
@@ -33,6 +35,7 @@ public sealed class BackupRowViewModel
 
     private static string FormatPreset(string? preset) => preset switch
     {
+        "GoldenBaseline" => "首次备份",
         "AggressiveFull" => "全量替换",
         "CoreSystemUi" => "系统界面",
         "Custom" => "自定义",
@@ -41,13 +44,13 @@ public sealed class BackupRowViewModel
 
     private static string FormatStatus(string? status) => status switch
     {
-        "baseline" => "原始备份",
+        "baseline" => "首次备份",
         "prepared" => "已备份",
         "imported" => "已导入",
-        "deploying" => "部署尚未确认完成",
-        "prepared-pending-reboot" => "待重启生效",
-        "active" => "当前生效",
-        "restore-scheduled" => "待重启还原",
+        "deploying" => "替换未确认完成",
+        "prepared-pending-reboot" => "已安排重启时替换",
+        "active" => "已执行替换",
+        "restore-scheduled" => "已安排重启时还原",
         "restored" => "已还原",
         _ => status ?? string.Empty
     };
@@ -62,49 +65,80 @@ public sealed partial class BackupPage : Page
     public BackupPage()
     {
         InitializeComponent();
+        NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Required;
+    }
+
+    protected override void OnNavigatedTo(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
+    {
+        base.OnNavigatedTo(e);
+        BackupBanner.IsOpen = false;
         RefreshBackups();
     }
 
-    private void RefreshBackups()
+    private bool RefreshBackups()
     {
-        string root = AppState.Current.Options.OutputDataRoot;
-        _backups = _service.ListBackups(root);
-        BackupListView.ItemsSource = _backups.Select(b => new BackupRowViewModel(b)).ToList();
+        try
+        {
+            _backups = _service.ListBackups(AppState.Current.Options.OutputDataRoot);
+            BackupListView.ItemsSource = _backups.Select(b => new BackupRowViewModel(b)).ToList();
+            HistoryHeader.Text = _backups.Count == 0 ? "暂无快照" : $"历史快照（{_backups.Count}）";
+            var baseline = _backups.FirstOrDefault(b => b.IsGoldenBaseline);
+            BaselineStatusText.Text = baseline == null
+                ? "首次替换前会自动备份当前字体和注册表，也可以现在备份。"
+                : $"{baseline.CreatedAtUtc.LocalDateTime:yyyy-MM-dd HH:mm} · {baseline.Originals.Count} 个字体文件 · {baseline.RegistryBackupFiles.Count} 组注册表";
+            BtnCreateBaseline.Visibility = baseline == null ? Visibility.Visible : Visibility.Collapsed;
+            BtnRestoreBaseline.IsEnabled = baseline != null;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            BackupBanner.ShowStatus(InfoBarSeverity.Error, "无法刷新备份列表", ex.Message);
+            return false;
+        }
+    }
 
-        var baseline = _backups.FirstOrDefault(b => b.IsGoldenBaseline);
-        if (baseline != null)
+    private async Task RunBackupAsync(string action, Func<IProgress<OperationProgress>, Task> work)
+    {
+        await BackupBanner.RunAsync(PageScroll, action, async () =>
         {
-            BaselineStatusText.Text = $"上次备份：{baseline.CreatedAtUtc.LocalDateTime:yyyy-MM-dd HH:mm}，共保存 {baseline.Originals.Count} 个字体文件和 {baseline.RegistryBackupFiles.Count} 组注册表。换字体后随时可以恢复到这里。";
-            BtnCreateBaseline.Visibility = Visibility.Collapsed;
-            BtnRestoreBaseline.IsEnabled = true;
-        }
-        else
-        {
-            BaselineStatusText.Text = "还没有备份系统原版字体。首次替换前会自动创建，也可以现在手动建立。";
-            BtnCreateBaseline.Visibility = Visibility.Visible;
-            BtnRestoreBaseline.IsEnabled = false;
-        }
+            bool active = true;
+            bool writing = false;
+            BackupProgressBar.Visibility = Visibility.Visible;
+            BackupProgressBar.IsIndeterminate = true;
+            BackupProgressBar.Value = 0;
+            var progress = new Progress<OperationProgress>(p =>
+            {
+                if (!active) return;
+                writing |= !p.CanCancel;
+                BackupProgressBar.IsIndeterminate = false;
+                BackupProgressBar.Value = p.Percent;
+                BackupBanner.Title = p.Stage;
+                BackupBanner.Message = p.Message;
+            });
+            try { await work(progress); }
+            catch (Exception ex) when (writing)
+            {
+                BackupBanner.ShowStatus(InfoBarSeverity.Error, "还原未完成",
+                    $"{ex.Message} 部分更改可能已写入，请先到“验证与高级工具”重新核验。");
+            }
+            finally
+            {
+                active = false;
+                BackupProgressBar.Visibility = Visibility.Collapsed;
+                BackupProgressBar.IsIndeterminate = false;
+            }
+        });
     }
 
     private async void CreateBaseline_Click(object sender, RoutedEventArgs e)
     {
-        BackupProgressBar.Visibility = Visibility.Visible;
-        var progress = new Progress<OperationProgress>(p => BackupProgressBar.Value = p.Percent);
-        try
+        await RunBackupAsync("备份字体", async progress =>
         {
             var m = await Task.Run(() => _service.EnsureGoldenBaselineAsync(AppState.Current.Options.OutputDataRoot, progress));
-            RefreshBackups();
-            ShowBanner(InfoBarSeverity.Success, "系统原版字体已备份",
-                $"已保存 {m.Originals.Count} 个字体和 {m.RegistryBackupFiles.Count} 组注册表，并生成应急恢复脚本。");
-        }
-        catch (Exception ex)
-        {
-            ShowBanner(InfoBarSeverity.Error, "备份失败", ex.Message);
-        }
-        finally
-        {
-            BackupProgressBar.Visibility = Visibility.Collapsed;
-        }
+            if (RefreshBackups())
+                BackupBanner.ShowStatus(InfoBarSeverity.Success, "已保存首次备份",
+                    $"{m.Originals.Count} 个字体文件 · {m.RegistryBackupFiles.Count} 组注册表");
+        });
     }
 
     private async void RestoreBaseline_Click(object sender, RoutedEventArgs e)
@@ -115,152 +149,132 @@ public sealed partial class BackupPage : Page
 
     private async void RestoreSnapshot_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button btn || btn.Tag is not string id) return;
-        var m = _backups.FirstOrDefault(b => b.Id == id);
-        if (m != null) await ConfirmAndRestoreAsync(m);
+        if (sender is Button { DataContext: BackupRowViewModel row }) await ConfirmAndRestoreAsync(row.Manifest);
     }
 
     private async Task ConfirmAndRestoreAsync(BackupManifest manifest)
     {
+        bool imported = manifest.Id.StartsWith("imported-", StringComparison.OrdinalIgnoreCase);
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
-            Title = manifest.IsGoldenBaseline ? "还原为 Windows 原版字体？" : $"还原到快照 {manifest.Id}？",
-            Content = "将校验备份，跳过内容相同的字体和注册表分支。仅还原缺失或有变化的字体，并移除本工具在此后添加且未被其他程序修改的字体。",
-            PrimaryButtonText = "开始还原",
+            Title = manifest.IsGoldenBaseline ? "还原到首次备份？" : "还原这个快照？",
+            Content = $"{new BackupRowViewModel(manifest).Title}\n{manifest.BackupDirectory}\n\n" +
+                      (imported ? "将用导入的字体和注册表覆盖本机设置。请确认备份来源可信。"
+                          : "将恢复当时的字体和注册表，并移除后来由本工具添加且未改动的字体。") +
+                      "如需替换文件，重启后生效。",
+            PrimaryButtonText = "还原",
             CloseButtonText = "取消",
-            DefaultButton = ContentDialogButton.Primary
+            DefaultButton = ContentDialogButton.Close
         };
+        if (await dialog.ShowQueuedAsync() != ContentDialogResult.Primary) return;
 
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-
-        BackupProgressBar.Visibility = Visibility.Visible;
-        var progress = new Progress<OperationProgress>(p => BackupProgressBar.Value = p.Percent);
-        try
+        await RunBackupAsync("还原备份", async progress =>
         {
             var result = await Task.Run(() => _service.RestoreChangesAsync(manifest, AppState.Current.Options.OutputDataRoot, progress));
-            RefreshBackups();
             BtnRebootAfterRestore.Visibility = result.RebootRequired ? Visibility.Visible : Visibility.Collapsed;
-            string title = result.RebootRequired ? "还原已准备好" : result.HasChanges ? "注册表已还原" : "与备份一致，无需还原";
-            ShowBanner(InfoBarSeverity.Success, title,
-                $"还原 {result.Replaced} 个字体，移除 {result.Removed} 个，跳过 {result.Skipped} 个相同文件，恢复 {result.RegistryBranches} 组注册表。" +
-                (result.RebootRequired ? "请重启电脑完成还原。" : "无需重启。"));
-        }
-        catch (Exception ex)
-        {
-            ShowBanner(InfoBarSeverity.Error, "还原失败", ex.Message);
-        }
-        finally
-        {
-            BackupProgressBar.Visibility = Visibility.Collapsed;
-        }
+            if (!RefreshBackups()) return;
+            if (!result.HasChanges)
+            {
+                BackupBanner.ShowStatus(InfoBarSeverity.Informational, "字体和注册表与备份一致");
+                return;
+            }
+            string title = result.RebootRequired ? "重启后完成还原" : "注册表已还原";
+            string files = result.RebootRequired ? $"待还原 {result.Replaced} 个字体，移除 {result.Removed} 个。" : "";
+            string registry = result.RegistryBranches > 0 ? $"已还原 {result.RegistryBranches} 组注册表。" : "";
+            var severity = result.Warning != null ? InfoBarSeverity.Warning
+                : result.RebootRequired ? InfoBarSeverity.Informational : InfoBarSeverity.Success;
+            BackupBanner.ShowStatus(severity, title, $"{files}{registry}已跳过 {result.Skipped} 个相同文件。{result.Warning}");
+        });
     }
 
     private async void VerifySnapshot_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button btn || btn.Tag is not string id) return;
-        var m = _backups.FirstOrDefault(b => b.Id == id);
-        if (m == null) return;
-
-        BackupIntegrityReport report;
-        try { report = await Task.Run(() => _service.VerifyBackupIntegrity(m)); }
-        catch (Exception ex) { ShowBanner(InfoBarSeverity.Error, "备份校验失败", ex.Message); return; }
-        if (report.IsHealthy)
+        if (sender is not Button { DataContext: BackupRowViewModel row }) return;
+        await RunBackupAsync("校验备份", async _ =>
         {
-            ShowBanner(InfoBarSeverity.Success, "备份校验通过",
-                $"{report.VerifiedFiles}/{report.TotalFiles} 个字体文件校验一致，包含 {report.RegistryBackupsPresent} 个注册表备份。");
-        }
-        else
-        {
-            ShowBanner(InfoBarSeverity.Error, $"备份校验发现 {report.Issues.Count} 项异常",
-                string.Join("；", report.Issues.Take(5)));
-        }
+            BackupBanner.Message = row.Title;
+            var report = await Task.Run(() => _service.VerifyBackupIntegrity(row.Manifest));
+            if (report.IsHealthy)
+                BackupBanner.ShowStatus(InfoBarSeverity.Success, "备份校验通过",
+                    $"{row.Title} · {report.VerifiedFiles}/{report.TotalFiles} 个字体文件 · {report.RegistryBackupsPresent} 组注册表");
+            else
+                BackupBanner.ShowStatus(InfoBarSeverity.Error, $"备份有 {report.Issues.Count} 项异常",
+                    $"{row.Title} · {string.Join("；", report.Issues.Take(5))}");
+        });
     }
 
     private async void ExportZip_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button btn || btn.Tag is not string id) return;
-        var m = _backups.FirstOrDefault(b => b.Id == id);
-        if (m == null) return;
+        if (sender is not Button { DataContext: BackupRowViewModel row }) return;
+        string? path;
+        try { path = await PickerHelper.PickSaveZipAsync($"WinFontStudio-Backup-{row.Id}"); }
+        catch (Exception ex) { BackupBanner.ShowStatus(InfoBarSeverity.Error, "无法选择保存位置", ex.Message); return; }
+        if (string.IsNullOrWhiteSpace(path)) return;
 
-        string? outZip = await PickerHelper.PickSaveZipAsync($"WinFontStudio-Backup-{m.Id}");
-        if (string.IsNullOrWhiteSpace(outZip)) return;
-
-        try
+        await RunBackupAsync("导出备份", async _ =>
         {
-            await _service.ExportBackupToZipAsync(m, outZip);
-            ShowBanner(InfoBarSeverity.Success, "备份已导出", $"已保存到：{outZip}");
-        }
-        catch (Exception ex)
-        {
-            ShowBanner(InfoBarSeverity.Error, "导出失败", ex.Message);
-        }
+            BackupBanner.Message = row.Title;
+            await _service.ExportBackupToZipAsync(row.Manifest, path);
+            BackupBanner.ShowStatus(InfoBarSeverity.Success, "备份已导出", path);
+        });
     }
 
     private async void ImportZip_Click(object sender, RoutedEventArgs e)
     {
-        string? zipPath = await PickerHelper.PickSingleFileAsync(".zip");
-        if (string.IsNullOrWhiteSpace(zipPath)) return;
+        string? path;
+        try { path = await PickerHelper.PickSingleFileAsync(".zip"); }
+        catch (Exception ex) { BackupBanner.ShowStatus(InfoBarSeverity.Error, "无法选择备份", ex.Message); return; }
+        if (string.IsNullOrWhiteSpace(path)) return;
 
-        try
+        await RunBackupAsync("导入备份", async _ =>
         {
-            var imported = await _service.ImportBackupFromZipAsync(zipPath, AppState.Current.Options.OutputDataRoot);
-            RefreshBackups();
-            ShowBanner(InfoBarSeverity.Success, "备份已导入", $"已导入快照 {imported.Id}（{imported.Originals.Count} 个字体文件）。");
-        }
-        catch (Exception ex)
-        {
-            ShowBanner(InfoBarSeverity.Error, "导入失败", ex.Message);
-        }
+            BackupBanner.Message = Path.GetFileName(path);
+            var imported = await _service.ImportBackupFromZipAsync(path, AppState.Current.Options.OutputDataRoot);
+            if (!RefreshBackups()) return;
+            var row = ((IEnumerable<BackupRowViewModel>)BackupListView.ItemsSource).FirstOrDefault(b => b.Id == imported.Id);
+            if (row != null) BackupListView.ScrollIntoView(row);
+            BackupBanner.ShowStatus(InfoBarSeverity.Success, "备份已导入", $"{Path.GetFileName(path)} · {imported.Originals.Count} 个字体文件");
+        });
     }
 
     private void OpenFolder_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button btn || btn.Tag is not string id) return;
-        var m = _backups.FirstOrDefault(b => b.Id == id);
-        if (m == null || !Directory.Exists(m.BackupDirectory)) return;
-
-        Process.Start(new ProcessStartInfo("explorer.exe", m.BackupDirectory) { UseShellExecute = true });
+        if (sender is not Button { DataContext: BackupRowViewModel row }) return;
+        if (!Directory.Exists(row.PathText))
+        {
+            BackupBanner.ShowStatus(InfoBarSeverity.Warning, "找不到备份目录", "请刷新备份列表。");
+            return;
+        }
+        try { Process.Start(new ProcessStartInfo(row.PathText) { UseShellExecute = true }); }
+        catch (Exception ex) { BackupBanner.ShowStatus(InfoBarSeverity.Error, "无法打开备份目录", ex.Message); }
     }
 
     private async void DeleteSnapshot_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button btn || btn.Tag is not string id) return;
-        var m = _backups.FirstOrDefault(b => b.Id == id);
-        if (m == null) return;
-
+        if (sender is not Button { DataContext: BackupRowViewModel row } || !row.CanDelete) return;
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
-            Title = "删除这个备份？",
-            Content = $"将删除 {m.BackupDirectory}，删除后无法恢复。系统原版字体备份不受影响。",
-            PrimaryButtonText = "删除",
-            CloseButtonText = "取消"
+            Title = "永久删除这个快照？",
+            Content = $"{row.Title}\n{row.PathText}\n\n删除后无法从该快照还原。",
+            PrimaryButtonText = "永久删除",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Close
         };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-
-        try
+        if (await dialog.ShowQueuedAsync() != ContentDialogResult.Primary) return;
+        await RunBackupAsync("删除快照", async _ =>
         {
-            _service.DeleteBackup(m);
-            RefreshBackups();
-            ShowBanner(InfoBarSeverity.Informational, "已删除", m.Id);
-        }
-        catch (Exception ex)
-        {
-            ShowBanner(InfoBarSeverity.Error, "删除失败", ex.Message);
-        }
+            await Task.Run(() => _service.DeleteBackup(row.Manifest));
+            if (RefreshBackups()) BackupBanner.ShowStatus(InfoBarSeverity.Success, "快照已删除", row.Title);
+        });
     }
 
-    private void RefreshBackups_Click(object sender, RoutedEventArgs e) => RefreshBackups();
-
-    private void RebootAfterRestore_Click(object sender, RoutedEventArgs e) =>
-        _acl.TriggerSystemReboot(5, "WinFontStudio 还原系统原版字体重启");
-
-    private void ShowBanner(InfoBarSeverity severity, string title, string message)
+    private void RefreshBackups_Click(object sender, RoutedEventArgs e)
     {
-        BackupBanner.Severity = severity;
-        BackupBanner.Title = title;
-        BackupBanner.Message = message;
-        BackupBanner.IsOpen = true;
+        if (RefreshBackups()) BackupBanner.ShowStatus(InfoBarSeverity.Informational, "备份列表已刷新", $"共 {_backups.Count} 份备份");
     }
+
+    private async void RebootAfterRestore_Click(object sender, RoutedEventArgs e) =>
+        await BackupBanner.ConfirmRestartAsync(PageScroll, () => _acl.TriggerSystemReboot(5, "WinFont Studio 还原系统字体"));
 }

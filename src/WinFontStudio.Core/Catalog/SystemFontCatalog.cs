@@ -8,61 +8,61 @@ public static class SystemFontCatalog
     {
         new(
             Id: "oppo-sans-4",
-            DisplayName: "OPPO Sans 4.0（可变字体）",
+            DisplayName: "OPPO Sans 4.0",
             Vendor: "OPPO",
             SizeHint: "15.6 MB · ZIP",
-            Description: "29,197 字符，支持简繁中文，提供 100–700 连续字重。",
+            Description: "简繁中文，共 29,197 个字符。",
             DownloadUrl: "https://coloroswebsitefs.coloros.com/coloroswebsite-coloros-com/website/20241126122233/OPPO_Sans_4.0.zip",
             RefererUrl: "https://www.coloros.com/",
-            RecommendedHint: "推荐 · 体积小，支持可变字重",
+            RecommendedHint: "可变字重 100–700",
             PreferredPathHint: "OPPO Sans 4.0"),
         new(
             Id: "harmonyos-sans",
             DisplayName: "HarmonyOS Sans（鸿蒙黑体）",
             Vendor: "华为 Huawei",
             SizeHint: "49.7 MB · ZIP",
-            Description: "包含 Thin 到 Black 多个静态字重，会自动匹配系统字重。",
+            Description: "按系统字体的粗细匹配字重。",
             DownloadUrl: "https://developer.huawei.com/images/download/general/HarmonyOS-Sans.zip",
             RefererUrl: "https://developer.huawei.com/",
-            RecommendedHint: "多字重 · 自动匹配",
+            RecommendedHint: "Thin 至 Black",
             PreferredPathHint: "HarmonyOS_Sans_SC"),
         new(
             Id: "misans",
             DisplayName: "MiSans（小米字体）",
             Vendor: "小米 Xiaomi",
             SizeHint: "217 MB · ZIP",
-            Description: "29,608 字符，包含 10 个静态字重和可变字体。",
+            Description: "包含静态字体和可变字体，共 29,608 个字符。",
             DownloadUrl: "https://hyperos.mi.com/font-download/MiSans.zip",
             RefererUrl: "https://hyperos.mi.com/",
-            RecommendedHint: "字重齐全",
+            RecommendedHint: "10 个静态字重",
             PreferredPathHint: "MiSans"),
         new(
             Id: "noto-sans-cjk-sc-vf",
             DisplayName: "思源黑体 / Noto Sans CJK SC",
             Vendor: "Google / Adobe",
             SizeHint: "34.5 MB · TTF",
-            Description: "开源 OFL 字体，覆盖简繁中文与日韩文字，单文件可变字重。",
+            Description: "支持简繁中文、日文和韩文。",
             DownloadUrl: "https://github.com/notofonts/noto-cjk/raw/main/Sans/Variable/TTF/NotoSansCJKsc-VF.ttf",
             RefererUrl: "https://github.com/",
-            RecommendedHint: "单文件 · 字符覆盖广"),
+            RecommendedHint: "可变字重 · OFL"),
         new(
             Id: "lxgw-wenkai-screen",
             DisplayName: "霞鹜文楷 · 屏幕阅读版",
             Vendor: "LXGW 开源",
             SizeHint: "24.9 MB · TTF",
-            Description: "针对屏幕阅读调整过字重，适合长时间阅读。",
+            Description: "笔画比标准版稍粗。",
             DownloadUrl: "https://github.com/lxgw/LxgwWenKai-Screen/releases/latest/download/LXGWWenKaiScreen.ttf",
             RefererUrl: "https://github.com/",
-            RecommendedHint: "楷体 · 适合阅读"),
+            RecommendedHint: "楷体 · 屏幕版"),
         new(
             Id: "lxgw-wenkai-regular",
             DisplayName: "霞鹜文楷 · 标准版",
             Vendor: "LXGW 开源",
             SizeHint: "24.7 MB · TTF",
-            Description: "标准字重的霞鹜文楷，适合高分屏使用。",
+            Description: "保留原版笔画粗细。",
             DownloadUrl: "https://github.com/lxgw/LxgwWenKai/releases/latest/download/LXGWWenKai-Regular.ttf",
             RefererUrl: "https://github.com/",
-            RecommendedHint: "楷体 · 高分屏")
+            RecommendedHint: "楷体 · 常规字重")
     };
 
     public static List<FontTargetEntry> CreateDefaultCatalog()
@@ -212,7 +212,7 @@ public static class SystemFontCatalog
                 new FaceSpec(400, "Trebuchet MS", "Regular", "Trebuchet MS", "TrebuchetMS")),
             Single("trebucbd.ttf", "Trebuchet MS Bold", "Trebuchet MS 粗体", TargetCategory.WebAndOffice, false, true,
                 new FaceSpec(700, "Trebuchet MS", "Bold", "Trebuchet MS Bold", "TrebuchetMS-Bold")),
-            Single("times.ttf", "Times New Roman Regular", "网页/文档默认衬线字体（激进覆盖）", TargetCategory.WebAndOffice, false, true,
+            Single("times.ttf", "Times New Roman Regular", "网页和文档常用的衬线字体", TargetCategory.WebAndOffice, false, true,
                 new FaceSpec(400, "Times New Roman", "Regular", "Times New Roman", "TimesNewRomanPSMT")),
             Single("timesbd.ttf", "Times New Roman Bold", "Times New Roman 粗体", TargetCategory.WebAndOffice, false, true,
                 new FaceSpec(700, "Times New Roman", "Bold", "Times New Roman Bold", "TimesNewRomanPS-BoldMT")),
@@ -259,15 +259,15 @@ public static class SystemFontCatalog
             RemoveItalic("consolaz.ttf", "Consolas Bold Italic (TrueType)", false, false),
 
             // ==================== Strictly Protected System Icons & Symbols ====================
-            Protected("SegoeIcons.ttf", "Segoe Fluent Icons", "Windows 11 系统图标字体，已锁定"),
-            Protected("segmdl2.ttf", "Segoe MDL2 Assets", "现代应用图标字体，已锁定"),
-            Protected("seguiemj.ttf", "Segoe UI Emoji", "彩色 Emoji 字体，已锁定"),
-            Protected("seguisym.ttf", "Segoe UI Symbol", "系统符号字体，已锁定"),
-            Protected("seguihis.ttf", "Segoe UI Historic", "历史文字回退字体，已锁定"),
-            Protected("marlett.ttf", "Marlett", "窗口按钮符号字体，已锁定"),
-            Protected("symbol.ttf", "Symbol", "数学符号字体，已锁定"),
-            Protected("wingding.ttf", "Wingdings", "符号字体，已锁定"),
-            Protected("webdings.ttf", "Webdings", "符号字体，已锁定")
+            Protected("SegoeIcons.ttf", "Segoe Fluent Icons", "Windows 11 系统图标字体"),
+            Protected("segmdl2.ttf", "Segoe MDL2 Assets", "现代应用图标字体"),
+            Protected("seguiemj.ttf", "Segoe UI Emoji", "彩色 Emoji 字体"),
+            Protected("seguisym.ttf", "Segoe UI Symbol", "系统符号字体"),
+            Protected("seguihis.ttf", "Segoe UI Historic", "历史文字回退字体"),
+            Protected("marlett.ttf", "Marlett", "窗口按钮符号字体"),
+            Protected("symbol.ttf", "Symbol", "数学符号字体"),
+            Protected("wingding.ttf", "Wingdings", "符号字体"),
+            Protected("webdings.ttf", "Webdings", "符号字体")
         };
 
         ApplyPreset(list, ReplacementPreset.AggressiveFull, includeMonospace: false, cleanNativeItalics: true);

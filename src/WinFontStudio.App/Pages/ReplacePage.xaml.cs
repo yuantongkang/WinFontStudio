@@ -2,7 +2,8 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Windows.ApplicationModel.DataTransfer;
-using Windows.Storage;
+using Microsoft.UI.Xaml.Input;
+using Windows.System;
 using WinFontStudio.App.Helpers;
 using WinFontStudio.Core.Catalog;
 using WinFontStudio.Core.Models;
@@ -16,18 +17,25 @@ public sealed partial class ReplacePage : Page
     private readonly DeploymentEngine _deployer = new();
     private readonly FontPackageGenerator _generator = new();
     private readonly AclAndCacheService _acl = new();
-    private bool _isBusy;
-    private readonly bool _isInitialized;
+    private bool _isInitialized;
     private CancellationTokenSource? _cts;
     private readonly Queue<string> _logLines = new();
-    private string _lastLoggedStage = string.Empty;
+    private bool IsBusy => _cts != null;
 
     public ReplacePage()
     {
         InitializeComponent();
         PresetsRepeater.ItemsSource = SystemFontCatalog.OnlinePresets;
+        NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Required;
+    }
+
+    protected override void OnNavigatedTo(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
+    {
+        base.OnNavigatedTo(e);
+        _isInitialized = false;
         SyncOptionsFromState();
-        RefreshLoadedFontUi();
+        if (AppState.Current.PrimarySourceFont != null && LoadedFontCard.Visibility != Visibility.Visible)
+            RefreshLoadedFontUi();
         UpdatePlanSummary();
         _isInitialized = true;
     }
@@ -41,133 +49,159 @@ public sealed partial class ReplacePage : Page
             ReplacementPreset.CoreSystemUi => 1,
             _ => -1
         };
-        ChkIncludeMono.IsChecked = opts.IncludeMonospace;
-        ChkCleanItalics.IsChecked = opts.CleanNativeItalics;
+        SyncGroupChecks();
         ChkFontLink.IsChecked = opts.UpdateFontLink;
         ChkFontSubstitutes.IsChecked = opts.UpdateFontSubstitutes;
         ChkWindowMetrics.IsChecked = opts.SyncWindowMetrics;
         ChkClearCache.IsChecked = opts.ClearFontCache;
     }
 
-    private void UpdatePlanSummary()
+    private void SyncGroupChecks()
     {
-        var targets = AppState.Current.Targets;
-        int replaceCount = targets.Count(t => t.IsEnabled && !t.IsProtected && t.Action != TargetActionKind.RemoveFile);
-        int removeCount = targets.Count(t => t.IsEnabled && t.Action == TargetActionKind.RemoveFile);
-        int protectedCount = targets.Count(t => t.IsProtected);
-        PlanSummaryText.Text = $"将部署 {replaceCount + 1} 个字体文件，清理 {removeCount} 个原版斜体，保留 {protectedCount} 个图标和符号字体。";
+        ChkIncludeMono.IsChecked = AppState.Current.GroupState(TargetCategory.Monospace);
+        ChkCleanItalics.IsChecked = AppState.Current.GroupState(TargetCategory.ItalicCleanup);
     }
 
-    private void RefreshLoadedFontUi()
+    private void UpdatePlanSummary()
+    {
+        var state = AppState.Current;
+        bool hasTargets = state.Targets.Any(t => t.IsEnabled && !t.IsProtected);
+        bool hasFont = state.PrimarySourceFont != null;
+        string scope = state.Options.Preset == ReplacementPreset.Custom ? "自定义 · " : "";
+        string next = hasFont ? "，并安装主字体。" : "。请先选择字体。";
+        PlanSummaryText.Text = hasTargets ? scope + state.DescribeSelection() + next : "请在系统字体清单中勾选要处理的字体。";
+        BtnDeploy.IsEnabled = BtnExportPack.IsEnabled = hasFont && hasTargets;
+    }
+
+    private bool RefreshLoadedFontUi()
     {
         var font = AppState.Current.PrimarySourceFont;
         if (font == null)
         {
             LoadedFontCard.Visibility = Visibility.Collapsed;
-            return;
+            return false;
         }
 
         LoadedFontCard.Visibility = Visibility.Visible;
         LoadedFontTitle.Text = $"{font.FamilyName} ({font.FileName})";
-        LoadedFontMeta.Text = $"{font.FormatSummary} · 简体中文：{(font.Coverage.SupportsSimplifiedChinese ? "完整" : "缺失")} · 繁体中文：{(font.Coverage.SupportsTraditionalChinese ? "完整" : "部分")}";
+        LoadedFontMeta.Text = $"{font.FormatSummary} · 简体样字：{(font.Coverage.SupportsSimplifiedChinese ? "齐全" : "有缺字")} · 繁体样字：{(font.Coverage.SupportsTraditionalChinese ? "齐全" : "有缺字")}";
         LoadedWeightsBadge.Text = AppState.Current.AdditionalWeights.Count > 0
             ? $"{AppState.Current.AdditionalWeights.Count + 1} 个字重"
             : (font.IsVariableFont ? "可变字体" : "单字重");
 
         try
         {
-            var ff = new FontFamily($"{font.FilePath}#{font.FamilyName}");
+            var ff = new FontFamily($"{new Uri(font.FilePath).AbsoluteUri}#{font.FamilyName}");
             PreviewHeading.FontFamily = ff;
             PreviewBody.FontFamily = ff;
             PreviewSmall.FontFamily = ff;
+            return true;
         }
-        catch { /* fallback to default preview font */ }
+        catch (Exception ex) when (ex is ArgumentException or UriFormatException or System.Runtime.InteropServices.COMException)
+        {
+            PreviewHeading.ClearValue(TextBlock.FontFamilyProperty);
+            PreviewBody.ClearValue(TextBlock.FontFamilyProperty);
+            PreviewSmall.ClearValue(TextBlock.FontFamilyProperty);
+            return false;
+        }
+    }
+
+    private void ShowLoadedFont(FontBundleLoadResult bundle)
+    {
+        AppState.Current.SetLoadedFontBundle(bundle.PrimaryFont, bundle.AdditionalWeights);
+        bool preview = RefreshLoadedFontUi();
+        UpdatePlanSummary();
+        string name = bundle.PrimaryFont.FamilyName;
+        StatusBanner.ShowStatus(preview ? InfoBarSeverity.Success : InfoBarSeverity.Warning,
+            $"已加载 {name}", preview ? "" : "无法预览此字体，样字使用系统字体。");
+        DispatcherQueue.TryEnqueue(() => LoadedFontCard.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0 }));
     }
 
     private async void DownloadPreset_Click(object sender, RoutedEventArgs e)
     {
-        if (_isBusy || sender is not Button btn || btn.Tag is not string id) return;
+        if (IsBusy || sender is not Button { Tag: string id }) return;
         var preset = SystemFontCatalog.OnlinePresets.FirstOrDefault(p => p.Id == id);
         if (preset == null) return;
 
-        await RunBusyAsync(async (progress, ct) =>
+        await RunBusyAsync("下载字体", async (progress, ct) =>
         {
             string cacheRoot = Path.Combine(AppState.Current.Options.OutputDataRoot, "Downloads");
-            AppendLog($"开始下载：{preset.DisplayName}");
-            var bundle = await _downloader.DownloadPresetAsync(preset, cacheRoot, progress, ct);
-            AppState.Current.SetLoadedFontBundle(bundle.PrimaryFont, bundle.AdditionalWeights);
-            RefreshLoadedFontUi();
-            ShowBanner(InfoBarSeverity.Success, "字体已下载",
-                $"已加载 {bundle.PrimaryFont.FamilyName}（{bundle.AdditionalWeights.Count + 1} 个字重）。下一步点击“备份并替换”。");
+            AppendLog($"开始下载 {preset.DisplayName}");
+            ShowLoadedFont(await _downloader.DownloadPresetAsync(preset, cacheRoot, progress, ct));
         });
+    }
+
+    private void CustomUrlBox_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != VirtualKey.Enter) return;
+        e.Handled = true;
+        DownloadCustomUrl_Click(sender, e);
     }
 
     private async void DownloadCustomUrl_Click(object sender, RoutedEventArgs e)
     {
-        if (_isBusy) return;
+        if (IsBusy) return;
         string url = CustomUrlBox.Text.Trim();
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
         {
-            ShowBanner(InfoBarSeverity.Warning, "下载链接无效", "请粘贴 .zip / .ttf / .otf 文件的直链地址。");
+            StatusBanner.ShowStatus(InfoBarSeverity.Warning, "下载链接无效", "请粘贴以 http:// 或 https:// 开头的字体或 ZIP 直链。");
+            CustomUrlBox.Focus(FocusState.Programmatic);
+            CustomUrlBox.SelectAll();
             return;
         }
 
-        await RunBusyAsync(async (progress, ct) =>
+        await RunBusyAsync("下载字体", async (progress, ct) =>
         {
             string cacheDir = Path.Combine(AppState.Current.Options.OutputDataRoot, "Downloads", $"custom-{DateTime.Now:HHmmss}");
-            AppendLog($"开始下载：{uri.Host}");
-            var bundle = await _downloader.DownloadAndLoadBundleAsync(url, cacheDir, null, null, progress, ct);
-            AppState.Current.SetLoadedFontBundle(bundle.PrimaryFont, bundle.AdditionalWeights);
-            RefreshLoadedFontUi();
-            ShowBanner(InfoBarSeverity.Success, "字体已加载", $"{bundle.PrimaryFont.FamilyName} · {bundle.PrimaryFont.FormatSummary}");
+            AppendLog($"开始下载 {uri.Host}");
+            ShowLoadedFont(await _downloader.DownloadAndLoadBundleAsync(url, cacheDir, null, null, progress, ct));
         });
     }
 
-    private async void PickLocalFile_Click(object sender, RoutedEventArgs e)
-    {
-        if (_isBusy) return;
-        string? path = await PickerHelper.PickSingleFileAsync(".ttf", ".otf", ".ttc", ".zip");
-        if (string.IsNullOrWhiteSpace(path)) return;
-        await LoadLocalPathAsync(path);
-    }
+    private async void PickLocalFile_Click(object sender, RoutedEventArgs e) =>
+        await PickFontAsync(() => PickerHelper.PickSingleFileAsync(".ttf", ".otf", ".ttc", ".zip"));
 
-    private async void PickLocalFolder_Click(object sender, RoutedEventArgs e)
+    private async void PickLocalFolder_Click(object sender, RoutedEventArgs e) =>
+        await PickFontAsync(PickerHelper.PickFolderAsync);
+
+    private async Task PickFontAsync(Func<Task<string?>> pick)
     {
-        if (_isBusy) return;
-        string? folder = await PickerHelper.PickFolderAsync();
-        if (string.IsNullOrWhiteSpace(folder)) return;
-        await LoadLocalPathAsync(folder);
+        if (IsBusy) return;
+        try
+        {
+            string? path = await pick();
+            if (!string.IsNullOrWhiteSpace(path)) await LoadLocalAsync([path]);
+        }
+        catch (Exception ex) { StatusBanner.ShowStatus(InfoBarSeverity.Error, "无法选择字体", ex.Message); }
     }
 
     private void DropZone_DragOver(object sender, DragEventArgs e)
     {
+        if (IsBusy || !e.DataView.Contains(StandardDataFormats.StorageItems)) return;
         e.AcceptedOperation = DataPackageOperation.Copy;
         e.DragUIOverride.Caption = "松开以加载字体";
     }
 
     private async void DropZone_Drop(object sender, DragEventArgs e)
     {
-        if (_isBusy || !e.DataView.Contains(StandardDataFormats.StorageItems)) return;
-        var items = await e.DataView.GetStorageItemsAsync();
-        if (items.FirstOrDefault() is IStorageItem first)
+        if (IsBusy || !e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        try
         {
-            await LoadLocalPathAsync(first.Path);
+            var items = await e.DataView.GetStorageItemsAsync();
+            if (items.Count > 0) await LoadLocalAsync(items.Select(item => item.Path).ToArray());
         }
+        catch (Exception ex) { StatusBanner.ShowStatus(InfoBarSeverity.Error, "无法读取拖入的文件", ex.Message); }
     }
 
-    private async Task LoadLocalPathAsync(string path)
+    private Task LoadLocalAsync(string[] paths) => RunBusyAsync("加载字体", async (_, ct) =>
     {
-        await RunBusyAsync(async (progress, ct) =>
-        {
-            progress.Report(new OperationProgress(30, "读取本地字体", $"正在读取 {Path.GetFileName(path)}..."));
-            string extractDir = Path.Combine(AppState.Current.Options.OutputDataRoot, "Extracted", $"local-{DateTime.Now:HHmmss}");
-            var bundle = await Task.Run(() => FontDownloadService.LoadFromPathOrZip(path, extractDir, ct: ct), ct);
-            AppState.Current.SetLoadedFontBundle(bundle.PrimaryFont, bundle.AdditionalWeights);
-            RefreshLoadedFontUi();
-            progress.Report(new OperationProgress(100, "加载完成", $"已加载 {bundle.PrimaryFont.FamilyName}"));
-            ShowBanner(InfoBarSeverity.Success, "字体已加载", $"{bundle.PrimaryFont.FamilyName} · {bundle.PrimaryFont.FormatSummary}");
-        });
-    }
+        string extractDir = Path.Combine(AppState.Current.Options.OutputDataRoot, "Extracted", $"local-{DateTime.Now:HHmmss}");
+        var bundle = await Task.Run(() => paths.Length == 1
+            ? FontDownloadService.LoadFromPathOrZip(paths[0], extractDir, ct: ct)
+            : FontDownloadService.LoadFromFiles(paths, ct), ct);
+        ct.ThrowIfCancellationRequested();
+        ShowLoadedFont(bundle);
+    });
 
     private void PresetRadios_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -178,6 +212,7 @@ public sealed partial class ReplacePage : Page
                 ? ReplacementPreset.CoreSystemUi
                 : ReplacementPreset.AggressiveFull;
             AppState.Current.ApplyCurrentPresetToTargets();
+            SyncGroupChecks();
             UpdatePlanSummary();
         }
     }
@@ -186,75 +221,69 @@ public sealed partial class ReplacePage : Page
     {
         if (!_isInitialized) return;
         var opts = AppState.Current.Options;
-        opts.IncludeMonospace = ChkIncludeMono.IsChecked == true;
-        opts.CleanNativeItalics = ChkCleanItalics.IsChecked == true;
+        if (ReferenceEquals(sender, ChkIncludeMono))
+            AppState.Current.SetGroup(TargetCategory.Monospace, ChkIncludeMono.IsChecked == true);
+        if (ReferenceEquals(sender, ChkCleanItalics))
+            AppState.Current.SetGroup(TargetCategory.ItalicCleanup, ChkCleanItalics.IsChecked == true);
         opts.UpdateFontLink = ChkFontLink.IsChecked == true;
         opts.UpdateFontSubstitutes = ChkFontSubstitutes.IsChecked == true;
         opts.SyncWindowMetrics = ChkWindowMetrics.IsChecked == true;
         opts.ClearFontCache = ChkClearCache.IsChecked == true;
-        AppState.Current.ApplyCurrentPresetToTargets();
         UpdatePlanSummary();
     }
 
     private async void Deploy_Click(object sender, RoutedEventArgs e)
     {
-        if (_isBusy) return;
+        if (IsBusy) return;
         var primary = AppState.Current.PrimarySourceFont;
-        if (primary == null)
-        {
-            ShowBanner(InfoBarSeverity.Warning, "请先选择字体", "可以下载上方内置字体，或导入本地字体文件。");
-            return;
-        }
+        if (primary == null) return;
 
         var plan = AppState.Current.CapturePlan();
+        if (!plan.Targets.Any(t => t.IsEnabled && !t.IsProtected))
+        {
+            StatusBanner.ShowStatus(InfoBarSeverity.Warning, "尚未选择字体", "请在系统字体清单中选择要处理的字体。");
+            return;
+        }
+        string timing = plan.Options.ExecutionMode == ExecutionMode.BootAtomicMoveFileEx
+            ? "重启时替换字体文件。"
+            : (plan.Options.KillExplorerOnHotSwap ? "将重启文件资源管理器。" : "") + "先尝试立即替换，无法替换的文件留到重启时处理。";
         var confirm = new ContentDialog
         {
             XamlRoot = XamlRoot,
-            Title = "开始替换系统字体？",
-            Content = $"将使用「{primary.FamilyName}」替换系统字体。\n\n" +
-                      "• 替换前会备份原版字体和注册表\n" +
-                      (plan.Options.ExecutionMode == ExecutionMode.BootAtomicMoveFileEx
-                          ? "• 下次重启时完成文件替换\n"
-                          : plan.Options.KillExplorerOnHotSwap ? "• 将关闭资源管理器并尝试立即替换，失败项将在重启时处理\n" : "• 尝试立即替换，失败项将在重启时处理\n") +
-                      "• 重启后生效，之后可在“备份与还原”中恢复原版字体",
-            PrimaryButtonText = "开始替换",
+            Title = $"使用“{primary.FamilyName}”替换系统字体？",
+            Content = $"{AppState.Current.DescribeSelection()}，并安装主字体。\n\n" +
+                      $"将先备份字体和注册表。{timing}开始写入系统设置后无法取消。",
+            PrimaryButtonText = "备份并替换",
             CloseButtonText = "取消",
-            DefaultButton = ContentDialogButton.Primary
+            DefaultButton = ContentDialogButton.Close
         };
+        if (await confirm.ShowQueuedAsync() != ContentDialogResult.Primary) return;
 
-        if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
-
-        await RunBusyAsync(async (progress, ct) =>
+        await RunBusyAsync("替换字体", async (progress, ct) =>
         {
             var outcome = await Task.Run(() => _deployer.DeployAsync(
-                primary,
-                plan.Weights,
-                plan.Targets,
-                plan.Options,
-                progress,
-                ct), ct);
-
-            AppendLog(outcome.Summary);
-            BtnRebootNow.Visibility = Visibility.Visible;
-            ShowBanner(InfoBarSeverity.Success, "替换准备完成",
-                $"{outcome.Summary} 重启电脑后生效。");
+                primary, plan.Weights, plan.Targets, plan.Options, progress, ct), ct);
+            BtnRebootNow.Visibility = outcome.RebootRequired ? Visibility.Visible : Visibility.Collapsed;
+            string title = outcome.RebootRequired ? "重启后完成替换"
+                : outcome.HotSwappedCount > 0 ? "字体已替换" : "字体文件已一致";
+            var severity = outcome.Snapshot.Note != null ? InfoBarSeverity.Warning
+                : outcome.RebootRequired ? InfoBarSeverity.Informational : InfoBarSeverity.Success;
+            StatusBanner.ShowStatus(severity, title, outcome.Summary);
         });
     }
 
     private async void ExportPackage_Click(object sender, RoutedEventArgs e)
     {
-        if (_isBusy) return;
+        if (IsBusy) return;
         var primary = AppState.Current.PrimarySourceFont;
-        if (primary == null)
-        {
-            ShowBanner(InfoBarSeverity.Warning, "请先选择字体", "需要先加载字体才能导出替换包。");
-            return;
-        }
+        if (primary == null) return;
 
-        string? folder = await PickerHelper.PickFolderAsync();
+        string? folder;
+        try { folder = await PickerHelper.PickFolderAsync(); }
+        catch (Exception ex) { StatusBanner.ShowStatus(InfoBarSeverity.Error, "无法选择导出目录", ex.Message); return; }
         if (string.IsNullOrWhiteSpace(folder)) return;
 
-        await RunBusyAsync(async (progress, ct) =>
+        await RunBusyAsync("导出替换包", async (progress, ct) =>
         {
             string outDir = Path.Combine(folder, $"FontPack-{Path.GetFileNameWithoutExtension(FontPackageGenerator.MakeSafeFontFileName(primary.FamilyName, ""))}");
             if (Directory.Exists(outDir)) outDir += $"-{Guid.NewGuid():N}";
@@ -268,8 +297,8 @@ public sealed partial class ReplacePage : Page
                 progress,
                 ct), ct);
 
-            ShowBanner(InfoBarSeverity.Success, "替换包已导出",
-                $"共生成 {pkg.GeneratedFiles.Count} 个字体文件，保存在：{outDir}");
+            StatusBanner.ShowStatus(InfoBarSeverity.Success, "替换包已导出",
+                $"{pkg.GeneratedFiles.Count} 个字体文件 · {outDir}");
         });
     }
 
@@ -277,90 +306,74 @@ public sealed partial class ReplacePage : Page
 
     private void CancelTask_Click(object sender, RoutedEventArgs e)
     {
-        _cts?.Cancel();
+        if (_cts == null || !BtnCancelTask.IsEnabled) return;
         BtnCancelTask.IsEnabled = false;
-        TaskStageText.Text = "正在取消…";
+        StatusBanner.Title = "正在取消…";
+        StatusBanner.Message = "";
+        _cts.Cancel();
     }
 
-    private async void RebootNow_Click(object sender, RoutedEventArgs e)
+    private async void RebootNow_Click(object sender, RoutedEventArgs e) =>
+        await StatusBanner.ConfirmRestartAsync(PageScroll, () => _acl.TriggerSystemReboot());
+
+    private async Task RunBusyAsync(string action, Func<IProgress<OperationProgress>, CancellationToken, Task> work)
     {
-        var dialog = new ContentDialog
-        {
-            XamlRoot = XamlRoot,
-            Title = "立即重启电脑？",
-            Content = "电脑将在 5 秒后重启并完成字体替换，请先保存当前工作。",
-            PrimaryButtonText = "立即重启",
-            CloseButtonText = "稍后重启"
-        };
-
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
-        {
-            _acl.TriggerSystemReboot(5);
-        }
-    }
-
-    private async Task RunBusyAsync(Func<IProgress<OperationProgress>, CancellationToken, Task> work)
-    {
-        if (_isBusy) return;
-        _isBusy = true;
-        _lastLoggedStage = string.Empty;
-        _cts?.Dispose();
-        var current = _cts = new CancellationTokenSource();
-
-        BtnDeploy.IsEnabled = false;
-        BtnExportPack.IsEnabled = false;
+        if (IsBusy) return;
+        using var current = new CancellationTokenSource();
+        _cts = current;
         BtnCancelTask.Visibility = Visibility.Visible;
         BtnCancelTask.IsEnabled = true;
-        TaskProgressRing.Visibility = Visibility.Visible;
-        TaskProgressRing.IsActive = true;
-        TaskProgressBar.Visibility = Visibility.Visible;
+        TaskProgressBar.IsIndeterminate = true;
         TaskProgressBar.Value = 0;
-        TaskPercentText.Text = "0%";
-
+        TaskProgressBar.Visibility = Visibility.Visible;
+        string lastStage = "";
+        bool writing = false;
         var progress = new Progress<OperationProgress>(p =>
         {
-            if (!_isBusy || current != _cts) return;
-            if (!p.CanCancel) BtnCancelTask.IsEnabled = false;
-            double pct = Math.Clamp(p.Percent, TaskProgressBar.Value, 100);
-            TaskProgressBar.Value = pct;
-            TaskPercentText.Text = $"{Math.Round(pct):0}%";
-            TaskStageText.Text = $"[{p.Stage}] {p.Message}";
-
-            // Avoid flooding TextBox on high-frequency download ticks; log stage transitions & milestones only
-            if (p.Stage != "下载字体" || _lastLoggedStage != p.Stage)
+            if (current != _cts) return;
+            if (!p.CanCancel)
             {
-                _lastLoggedStage = p.Stage;
-                AppendLog($"[{p.Stage}] {p.Message}");
+                writing = true;
+                BtnCancelTask.IsEnabled = false;
             }
+            if (current.IsCancellationRequested && !writing) return;
+            TaskProgressBar.IsIndeterminate = p.Percent <= 0;
+            TaskProgressBar.Value = Math.Clamp(p.Percent, TaskProgressBar.Value, 100);
+            StatusBanner.Title = TaskProgressBar.IsIndeterminate ? p.Stage : $"{p.Stage} · {TaskProgressBar.Value:0}%";
+            StatusBanner.Message = p.Message;
+            if (lastStage != p.Stage || p.Stage is not ("下载字体" or "备份字体")) AppendLog(p.Message);
+            lastStage = p.Stage;
         });
-
         try
         {
-            await work(progress, current.Token);
-            TaskProgressBar.Value = 100;
-            TaskPercentText.Text = "100%";
-            TaskStageText.Text = "已完成";
-        }
-        catch (OperationCanceledException) when (current.IsCancellationRequested)
-        {
-            TaskStageText.Text = "已取消";
-            AppendLog("[已取消] 用户取消了操作。");
-            ShowBanner(InfoBarSeverity.Warning, "已取消", "操作已停止。");
-        }
-        catch (Exception ex)
-        {
-            TaskStageText.Text = "操作失败";
-            AppendLog($"[错误] {ex.Message}");
-            ShowBanner(InfoBarSeverity.Error, "操作失败", ex.Message);
+            await StatusBanner.RunAsync(PageScroll, action, async () =>
+            {
+                try
+                {
+                    await work(progress, current.Token);
+                }
+                catch (OperationCanceledException) when (current.IsCancellationRequested && !writing)
+                {
+                    StatusBanner.ShowStatus(InfoBarSeverity.Informational, $"已取消{action}");
+                }
+                catch (OperationCanceledException) when (!writing)
+                {
+                    StatusBanner.ShowStatus(InfoBarSeverity.Error, $"{action}超时", "请检查网络后重试。");
+                }
+                catch (Exception ex) when (writing)
+                {
+                    StatusBanner.ShowStatus(InfoBarSeverity.Error, "替换未完成",
+                        $"{ex.Message} 部分更改可能已写入，请先到“验证与高级工具”重新核验。");
+                }
+            });
+            AppendLog($"{StatusBanner.Title} {StatusBanner.Message}".TrimEnd());
         }
         finally
         {
-            _isBusy = false;
-            BtnDeploy.IsEnabled = true;
-            BtnExportPack.IsEnabled = true;
+            _cts = null;
             BtnCancelTask.Visibility = Visibility.Collapsed;
-            TaskProgressRing.IsActive = false;
-            TaskProgressRing.Visibility = Visibility.Collapsed;
+            TaskProgressBar.Visibility = Visibility.Collapsed;
+            TaskProgressBar.IsIndeterminate = false;
         }
     }
 
@@ -369,13 +382,5 @@ public sealed partial class ReplacePage : Page
         _logLines.Enqueue($"[{DateTime.Now:HH:mm:ss}] {line}");
         while (_logLines.Count > 120) _logLines.Dequeue();
         LogBox.Text = string.Join("\r\n", _logLines);
-    }
-
-    private void ShowBanner(InfoBarSeverity severity, string title, string message)
-    {
-        StatusBanner.Severity = severity;
-        StatusBanner.Title = title;
-        StatusBanner.Message = message;
-        StatusBanner.IsOpen = true;
     }
 }

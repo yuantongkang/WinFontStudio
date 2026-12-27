@@ -1,6 +1,8 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Navigation;
 using WinFontStudio.App.Helpers;
 using WinFontStudio.Core.Models;
 using WinFontStudio.Core.Services;
@@ -12,38 +14,18 @@ public sealed partial class MetricsPage : Page
     private readonly WindowMetricsService _service = new();
     private readonly RegistryFontService _registry = new();
     private WindowMetricsSnapshot _snapshot = new();
-    private readonly List<string> _availableFamilies = new();
-    private readonly List<(WindowMetricFontItem Item, ComboBox FontBox, NumberBox SizeBox, ComboBox WeightBox, TextBlock Preview)> _rowEditors = new();
+    private readonly List<(WindowMetricFontItem Item, ComboBox FontBox, NumberBox SizeBox, ComboBox WeightBox)> _rowEditors = new();
 
     public MetricsPage()
     {
         InitializeComponent();
         PageScroll.SizeChanged += (_, e) => PageContent.Width = Math.Max(0, Math.Min(e.NewSize.Width, 980));
-        LoadAvailableFonts();
-        LoadCurrentMetrics();
+        Reload(false);
     }
 
-    private void LoadAvailableFonts()
+    private string[] LoadAvailableFonts()
     {
-        _availableFamilies.Clear();
-        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "OPPO Sans 4.0",
-            "HarmonyOS Sans SC",
-            "MiSans",
-            "Microsoft YaHei UI",
-            "Segoe UI",
-            "Segoe UI Variable Text",
-            "DengXian",
-            "SimSun",
-            "Tahoma"
-        };
-
-        if (AppState.Current.PrimarySourceFont != null)
-        {
-            set.Add(AppState.Current.PrimarySourceFont.FamilyName);
-        }
-
+        var set = new HashSet<string>(_snapshot.Items.Select(item => item.FontFamily), StringComparer.OrdinalIgnoreCase);
         foreach (var regName in _registry.ReadInstalledFontRegistryValues().Keys)
         {
             string clean = regName.Replace(" (TrueType)", "").Replace(" (OpenType)", "").Trim();
@@ -53,19 +35,27 @@ public sealed partial class MetricsPage : Page
             }
         }
 
-        _availableFamilies.AddRange(set.OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
-        UniformFontBox.ItemsSource = _availableFamilies;
-        UniformFontBox.Text = AppState.Current.PrimarySourceFont?.FamilyName ?? "Microsoft YaHei UI";
+        string[] families = set.Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        UniformFontBox.ItemsSource = families;
+        var first = _snapshot.Items.FirstOrDefault();
+        UniformFontBox.SelectedItem = first?.FontFamily;
+        UniformFontBox.Text = first?.FontFamily ?? "";
+        UniformSizeBox.Value = first?.FontSizePt ?? 9;
+        UniformWeightBox.SelectedItem = UniformWeightBox.Items.OfType<ComboBoxItem>()
+            .FirstOrDefault(item => item.Tag?.ToString() == first?.FontWeight.ToString()) ?? UniformWeightBox.Items[1];
+        return families;
     }
 
     private void LoadCurrentMetrics()
     {
         _snapshot = _service.ReadCurrent();
-        DpiHintText.Text = $"当前系统 DPI：{_snapshot.Dpi}（{Math.Round(_snapshot.Dpi / 96.0 * 100)}%）";
-        RebuildRowEditors();
+        RebuildRowEditors(LoadAvailableFonts());
+        DpiHintText.Text = $"{_snapshot.Dpi} DPI · {Math.Round(_snapshot.Dpi / 96.0 * 100)}%";
+        NavigationCacheMode = NavigationCacheMode.Disabled;
+        ApplyChangesButton.Content = "应用修改";
     }
 
-    private void RebuildRowEditors()
+    private void RebuildRowEditors(string[] families)
     {
         MetricsRowsHost.Children.Clear();
         _rowEditors.Clear();
@@ -97,8 +87,9 @@ public sealed partial class MetricsPage : Page
             var fontBox = new ComboBox
             {
                 IsEditable = true,
-                ItemsSource = _availableFamilies,
+                ItemsSource = families,
                 Text = item.FontFamily,
+                SelectedItem = families.First(f => f.Equals(item.FontFamily, StringComparison.OrdinalIgnoreCase)),
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 VerticalAlignment = VerticalAlignment.Center
             };
@@ -108,7 +99,8 @@ public sealed partial class MetricsPage : Page
             {
                 Value = item.FontSizePt,
                 Minimum = 6,
-                Maximum = 24,
+                Maximum = 36,
+                ValidationMode = NumberBoxValidationMode.Disabled,
                 SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline,
                 VerticalAlignment = VerticalAlignment.Center
             };
@@ -128,27 +120,48 @@ public sealed partial class MetricsPage : Page
                 if (Math.Abs(weights[i] - item.FontWeight) < Math.Abs(weights[selIdx] - item.FontWeight))
                     selIdx = i;
             }
+            if (!weights.Contains(item.FontWeight))
+            {
+                selIdx = weightBox.Items.Count;
+                weightBox.Items.Add(new ComboBoxItem { Content = $"当前 {item.FontWeight}", Tag = item.FontWeight });
+            }
             weightBox.SelectedIndex = selIdx;
             Grid.SetColumn(weightBox, 3);
 
+            AutomationProperties.SetName(fontBox, item.Label);
+            AutomationProperties.SetName(sizeBox, $"{item.Label}字号（pt）");
+            AutomationProperties.SetName(weightBox, $"{item.Label}字重");
             var preview = new TextBlock
             {
-                Text = "窗口示例 Aa 123",
+                Text = "文件 Aa 123",
                 VerticalAlignment = VerticalAlignment.Center,
-                FontSize = Math.Clamp(item.FontSizePt * 1.33, 10, 22),
+                FontSize = item.FontSizePt * 96.0 / 72,
+                FontWeight = new Windows.UI.Text.FontWeight { Weight = (ushort)item.FontWeight },
                 TextTrimming = TextTrimming.CharacterEllipsis
             };
             TryApplyPreviewFont(preview, item.FontFamily);
             Grid.SetColumn(preview, 4);
 
-            fontBox.TextSubmitted += (_, _) => TryApplyPreviewFont(preview, fontBox.Text);
+            fontBox.TextSubmitted += (_, args) =>
+            {
+                TryApplyPreviewFont(preview, args.Text);
+                MarkEdited();
+            };
+            weightBox.SelectionChanged += (_, _) =>
+            {
+                MarkEdited();
+                if (weightBox.SelectedItem is ComboBoxItem { Tag: int weight })
+                    preview.FontWeight = new Windows.UI.Text.FontWeight { Weight = (ushort)weight };
+            };
             fontBox.SelectionChanged += (_, _) =>
             {
+                MarkEdited();
                 if (fontBox.SelectedItem is string s) TryApplyPreviewFont(preview, s);
             };
             sizeBox.ValueChanged += (_, args) =>
             {
-                if (!double.IsNaN(args.NewValue)) preview.FontSize = Math.Clamp(args.NewValue * 1.33, 10, 22);
+                MarkEdited();
+                if (args.NewValue is >= 6 and <= 36) preview.FontSize = args.NewValue * 96.0 / 72;
             };
 
             grid.Children.Add(labelStack);
@@ -159,7 +172,7 @@ public sealed partial class MetricsPage : Page
 
             card.Child = grid;
             MetricsRowsHost.Children.Add(card);
-            _rowEditors.Add((item, fontBox, sizeBox, weightBox, preview));
+            _rowEditors.Add((item, fontBox, sizeBox, weightBox));
         }
     }
 
@@ -173,71 +186,114 @@ public sealed partial class MetricsPage : Page
         catch { /* ignore invalid family */ }
     }
 
-    private void ApplyUniform_Click(object sender, RoutedEventArgs e)
+    private void MarkEdited()
     {
-        string family = UniformFontBox.Text.Trim();
-        if (string.IsNullOrWhiteSpace(family)) return;
-        int pt = double.IsNaN(UniformSizeBox.Value) ? 9 : (int)Math.Round(UniformSizeBox.Value);
-        int weight = UniformWeightBox.SelectedItem is ComboBoxItem cbi && int.TryParse(cbi.Tag?.ToString(), out int w) ? w : 400;
-
-        try
-        {
-            _service.ApplyUniformFont(family, pt, weight);
-            LoadCurrentMetrics();
-            ShowBanner(InfoBarSeverity.Success, "已应用", $"6 项字体已设置为 {family} {pt}pt，字重 {weight}。");
-        }
-        catch (Exception ex)
-        {
-            ShowBanner(InfoBarSeverity.Error, "应用失败", ex.Message);
-        }
+        int count = _rowEditors.Count(row => row.FontBox.Text?.Trim() != row.Item.FontFamily
+            || row.SizeBox.Value != row.Item.FontSizePt
+            || row.WeightBox.SelectedItem is ComboBoxItem { Tag: int w } && w != row.Item.FontWeight);
+        NavigationCacheMode = count > 0 ? NavigationCacheMode.Required : NavigationCacheMode.Disabled;
+        ApplyChangesButton.Content = count > 0 ? $"应用 {count} 项修改" : "应用修改";
+        MetricsBanner.IsOpen = false;
     }
 
-    private void ApplyIndividual_Click(object sender, RoutedEventArgs e)
+    private bool TryReadFont(string label, ComboBox fontBox, NumberBox sizeBox, out string family, out int size)
     {
-        try
+        family = fontBox.Text?.Trim() ?? "";
+        size = 0;
+        if (family.Length is 0 or > 31 || family.Any(char.IsControl))
         {
-            foreach (var (item, fontBox, sizeBox, weightBox, _) in _rowEditors)
+            MetricsBanner.ShowStatus(InfoBarSeverity.Warning, $"{label}的字体名无效", "请输入 1 至 31 个字符。");
+            fontBox.Focus(FocusState.Programmatic);
+            return false;
+        }
+        if (!double.TryParse(sizeBox.Text, out double value) || !double.IsFinite(value)
+            || value is < 6 or > 36 || value != Math.Truncate(value))
+        {
+            MetricsBanner.ShowStatus(InfoBarSeverity.Warning, $"{label}的字号无效", "请输入 6 至 36 之间的整数。");
+            sizeBox.Focus(FocusState.Programmatic);
+            return false;
+        }
+        size = (int)value;
+        return true;
+    }
+
+    private async void ApplyUniform_Click(object sender, RoutedEventArgs e)
+    {
+        if (!TryReadFont("统一设置", UniformFontBox, UniformSizeBox, out var family, out int size)) return;
+        if (UniformWeightBox.SelectedItem is not ComboBoxItem selected || !int.TryParse(selected.Tag?.ToString(), out int weight)) return;
+        var expected = WindowMetricsService.CreateWindows11Defaults(_snapshot.Dpi, family);
+        foreach (var item in expected.Items)
+        {
+            item.FontSizePt = size;
+            item.FontWeight = weight;
+        }
+        await ApplyAsync(expected, () => _service.ApplyUniformFont(family, size, weight));
+    }
+
+    private async void ApplyIndividual_Click(object sender, RoutedEventArgs e)
+    {
+        var changes = new WindowMetricsSnapshot { Dpi = _snapshot.Dpi };
+        foreach (var (item, fontBox, sizeBox, weightBox) in _rowEditors)
+        {
+            if (!TryReadFont(item.Label, fontBox, sizeBox, out var family, out int size)) return;
+            int weight = weightBox.SelectedItem is ComboBoxItem { Tag: int w } ? w : item.FontWeight;
+            if (family == item.FontFamily && size == item.FontSizePt && weight == item.FontWeight) continue;
+            changes.Items.Add(new WindowMetricFontItem
             {
-                item.FontFamily = string.IsNullOrWhiteSpace(fontBox.Text) ? "Microsoft YaHei UI" : fontBox.Text.Trim();
-                item.FontSizePt = double.IsNaN(sizeBox.Value) ? 9 : (int)Math.Round(sizeBox.Value);
-                item.FontWeight = weightBox.SelectedItem is ComboBoxItem cbi && cbi.Tag is int w ? w : 400;
-            }
-            _service.Apply(_snapshot);
-            ShowBanner(InfoBarSeverity.Success, "修改已应用", "部分窗口重新打开后生效。");
+                Key = item.Key, Label = item.Label, FontFamily = family, FontSizePt = size, FontWeight = weight,
+                IsItalic = item.IsItalic, CharSet = family == item.FontFamily ? item.CharSet : (byte)1
+            });
         }
-        catch (Exception ex)
+        if (changes.Items.Count == 0)
         {
-            ShowBanner(InfoBarSeverity.Error, "应用失败", ex.Message);
+            MetricsBanner.ShowStatus(InfoBarSeverity.Informational, "没有需要应用的修改");
+            return;
         }
+        await ApplyAsync(changes, () => _service.Apply(changes));
     }
 
-    private void RestoreDefaultMetrics_Click(object sender, RoutedEventArgs e)
+    private async void RestoreDefaultMetrics_Click(object sender, RoutedEventArgs e)
+    {
+        var defaults = WindowMetricsService.CreateWindows11Defaults(_snapshot.Dpi);
+        await ApplyAsync(defaults, () => _service.Apply(defaults));
+    }
+
+    private async Task ApplyAsync(WindowMetricsSnapshot requested, Action apply)
+    {
+        await MetricsBanner.RunAsync(PageScroll, "应用界面字体", async () =>
+        {
+            try { await Task.Run(apply); }
+            catch (Exception ex)
+            {
+                MetricsBanner.ShowStatus(InfoBarSeverity.Error, "界面字体未能全部应用", $"{ex.Message} 请重新读取系统设置。");
+                return;
+            }
+            try { LoadCurrentMetrics(); }
+            catch (Exception ex)
+            {
+                MetricsBanner.ShowStatus(InfoBarSeverity.Warning, "已写入，无法核对结果", ex.Message);
+                return;
+            }
+            var different = requested.Items.Where(wanted => !_snapshot.Items.Any(actual =>
+                actual.Key == wanted.Key && actual.FontFamily.Equals(wanted.FontFamily, StringComparison.OrdinalIgnoreCase) &&
+                actual.FontSizePt == wanted.FontSizePt && actual.FontWeight == wanted.FontWeight && actual.IsItalic == wanted.IsItalic))
+                .Select(i => i.Label).ToList();
+            if (different.Count > 0)
+                MetricsBanner.ShowStatus(InfoBarSeverity.Warning, "部分设置未生效", $"{string.Join("、", different)}已显示系统实际值。");
+            else
+                MetricsBanner.ShowStatus(InfoBarSeverity.Success, $"已应用 {requested.Items.Count} 项界面字体设置");
+        });
+    }
+
+    private void ReloadMetrics_Click(object sender, RoutedEventArgs e) => Reload(true);
+
+    private void Reload(bool notify)
     {
         try
         {
-            var def = WindowMetricsService.CreateWindows11Defaults(_snapshot.Dpi, "Microsoft YaHei UI");
-            _service.Apply(def);
             LoadCurrentMetrics();
-            ShowBanner(InfoBarSeverity.Success, "已恢复 Windows 11 默认", "6 项字体已恢复为 Microsoft YaHei UI 9pt。");
+            if (notify) MetricsBanner.ShowStatus(InfoBarSeverity.Informational, "已读取当前界面字体");
         }
-        catch (Exception ex)
-        {
-            ShowBanner(InfoBarSeverity.Error, "恢复失败", ex.Message);
-        }
-    }
-
-    private void ReloadMetrics_Click(object sender, RoutedEventArgs e)
-    {
-        LoadAvailableFonts();
-        LoadCurrentMetrics();
-        ShowBanner(InfoBarSeverity.Informational, "已刷新", "已重新读取当前设置。");
-    }
-
-    private void ShowBanner(InfoBarSeverity severity, string title, string msg)
-    {
-        MetricsBanner.Severity = severity;
-        MetricsBanner.Title = title;
-        MetricsBanner.Message = msg;
-        MetricsBanner.IsOpen = true;
+        catch (Exception ex) { MetricsBanner.ShowStatus(InfoBarSeverity.Error, "无法读取界面字体", ex.Message); }
     }
 }

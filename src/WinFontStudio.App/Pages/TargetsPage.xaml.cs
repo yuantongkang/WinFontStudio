@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using WinFontStudio.App.Helpers;
@@ -5,8 +6,9 @@ using WinFontStudio.Core.Models;
 
 namespace WinFontStudio.App.Pages;
 
-public sealed class TargetRowViewModel
+public sealed class TargetRowViewModel : INotifyPropertyChanged
 {
+    public event PropertyChangedEventHandler? PropertyChanged;
     public FontTargetEntry Model { get; }
     public TargetRowViewModel(FontTargetEntry model) => Model = model;
 
@@ -17,9 +19,19 @@ public sealed class TargetRowViewModel
     public string ActionLabel => Model.IsProtected ? "已锁定" : Model.ActionLabel;
     public bool CanToggle => !Model.IsProtected;
     public bool CanPickCustomSource => !Model.IsProtected && Model.Action != TargetActionKind.RemoveFile;
+    public string SourceAction => Model.CustomSourceFilePath == null ? "指定字体" : "取消指定";
     public string CustomSourceHint => string.IsNullOrWhiteSpace(Model.CustomSourceFilePath)
         ? string.Empty
         : $"指定字体：{Path.GetFileName(Model.CustomSourceFilePath)}";
+
+    public void SetSource(string? path)
+    {
+        Model.CustomSourceFilePath = path;
+        if (path != null) Model.IsEnabled = true;
+        PropertyChanged?.Invoke(this, new(nameof(IsEnabled)));
+        PropertyChanged?.Invoke(this, new(nameof(SourceAction)));
+        PropertyChanged?.Invoke(this, new(nameof(CustomSourceHint)));
+    }
 
     public bool? IsEnabled
     {
@@ -67,19 +79,28 @@ public sealed partial class TargetsPage : Page
             .ToList();
 
         TargetsListView.ItemsSource = items;
+        RefreshSummary();
+    }
 
-        int enabledReplace = AppState.Current.Targets.Count(t => t.IsEnabled && t.Action != TargetActionKind.RemoveFile);
-        int enabledRemove = AppState.Current.Targets.Count(t => t.IsEnabled && t.Action == TargetActionKind.RemoveFile);
-        int protectedCnt = AppState.Current.Targets.Count(t => t.IsProtected);
-        SummaryText.Text = $"已选：替换 {enabledReplace} · 清理 {enabledRemove} · 锁定 {protectedCnt}";
+    private void RefreshSummary()
+    {
+        string scope = AppState.Current.Options.Preset switch
+        {
+            ReplacementPreset.AggressiveFull => "全量预设",
+            ReplacementPreset.CoreSystemUi => "界面预设",
+            _ => "自定义"
+        };
+        SummaryText.Text = $"{scope} · {AppState.Current.DescribeSelection()} · 锁定 {AppState.Current.Targets.Count(t => t.IsProtected)} 项";
     }
 
     private void CategoryFilterBox_SelectionChanged(object sender, SelectionChangedEventArgs e) => RefreshList();
 
     private void ItemCheck_Click(object sender, RoutedEventArgs e)
     {
+        if (sender is not CheckBox { DataContext: TargetRowViewModel row } check || !row.CanToggle) return;
+        row.IsEnabled = check.IsChecked;
         AppState.Current.Options.Preset = ReplacementPreset.Custom;
-        RefreshList();
+        RefreshSummary();
     }
 
     private void ApplyAggressive_Click(object sender, RoutedEventArgs e)
@@ -98,16 +119,17 @@ public sealed partial class TargetsPage : Page
 
     private async void PickCustomForTarget_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button btn || btn.Tag is not string fileName) return;
-        var entry = AppState.Current.Targets.FirstOrDefault(t => t.FileName.Equals(fileName, StringComparison.OrdinalIgnoreCase));
-        if (entry == null) return;
+        if (sender is not Button { DataContext: TargetRowViewModel row } || !row.CanPickCustomSource) return;
+        string? picked = null;
+        if (row.Model.CustomSourceFilePath == null)
+        {
+            try { picked = await PickerHelper.PickSingleFileAsync(".ttf", ".otf", ".ttc"); }
+            catch (Exception ex) { SummaryText.Text = $"无法选择字体。{ex.Message}"; return; }
+            if (string.IsNullOrWhiteSpace(picked)) return;
+        }
 
-        string? picked = await PickerHelper.PickSingleFileAsync(".ttf", ".otf", ".ttc");
-        if (string.IsNullOrWhiteSpace(picked)) return;
-
-        entry.CustomSourceFilePath = picked;
-        entry.IsEnabled = true;
+        row.SetSource(picked);
         AppState.Current.Options.Preset = ReplacementPreset.Custom;
-        RefreshList();
+        RefreshSummary();
     }
 }

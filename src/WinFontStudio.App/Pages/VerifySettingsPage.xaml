@@ -5,173 +5,178 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:CommunityToolkit.WinUI.Controls">
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled">
-        <StackPanel Spacing="16" MaxWidth="1040" HorizontalAlignment="Stretch" Padding="0,0,12,24">
-            <StackPanel Spacing="4">
-                <TextBlock Text="验证与高级工具" Style="{StaticResource TitleTextBlockStyle}" />
-                <TextBlock Text="查看字体替换结果，检查文件占用，并处理权限、缓存和恢复环境。"
-                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <InfoBar x:Name="ToolBanner" MaxWidth="1040" AutomationProperties.LiveSetting="Polite" />
+        <ScrollViewer Grid.Row="1" x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled">
+            <StackPanel Spacing="16" MaxWidth="1040" HorizontalAlignment="Stretch" Padding="0,0,12,24">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="验证与高级工具" Style="{StaticResource TitleTextBlockStyle}" />
+                    <TextBlock Text="重启后，核对字体映射和最近一次替换或还原的结果。"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                </StackPanel>
+
+                <!-- 1. Live WinUI 3 / DirectWrite System Font Verification Matrix -->
+                <Border Style="{StaticResource SectionCardStyle}">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="字体示例" Style="{StaticResource SubtitleTextBlockStyle}" />
+                        <TextBlock Text="示例按左侧字体名显示。缺少的字符可能由其他字体补齐。"
+                                   FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
+                        <Border Style="{StaticResource SubCardStyle}">
+                            <StackPanel Spacing="8">
+                                <TextBlock FontFamily="Segoe UI Variable Text" FontSize="17" Text="[Segoe UI Variable Text] 设置、开始菜单、文件资源管理器 0123456789 ABCxyz" />
+                                <TextBlock FontFamily="Segoe UI Variable Display" FontSize="20" FontWeight="SemiBold" Text="[Segoe UI Variable Display] Windows 11 标题文字 0123456789" />
+                                <TextBlock FontFamily="Segoe UI" FontSize="16" Text="[Segoe UI] 界面文字 The quick brown fox 0123456789" />
+                                <TextBlock FontFamily="Microsoft YaHei UI" FontSize="16" Text="[Microsoft YaHei UI] 微软雅黑 · 任务管理器与控制面板" />
+                                <TextBlock FontFamily="SimSun" FontSize="16" Text="[SimSun] 宋体 · 简体中文 / 繁體中文 0123456789" />
+                                <TextBlock FontFamily="SimHei" FontSize="16" Text="[SimHei] 黑体预览 0123456789" />
+                                <TextBlock FontFamily="DengXian" FontSize="16" Text="[DengXian] 等线 · 文档与表格正文" />
+                                <TextBlock FontFamily="Tahoma" FontSize="16" Text="[Tahoma] 经典对话框 MS Shell Dlg 2" />
+                                <TextBlock FontFamily="Consolas" FontSize="15" Text="[Consolas] 等宽字体 const x = 1234567890;" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
+
+                <!-- 2. Native DirectWrite COM Live Resolution Probe -->
+                <Border Style="{StaticResource SectionCardStyle}">
+                    <StackPanel Spacing="10">
+                        <Grid>
+                            <StackPanel>
+                                <TextBlock Text="当前字体映射" Style="{StaticResource SubtitleTextBlockStyle}" />
+                                <TextBlock Text="Windows 为各字体找到的文件和字重。"
+                                           FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                            <Button x:Name="ProbeButton" Content="重新检测" HorizontalAlignment="Right" VerticalAlignment="Center" Click="ProbeDirectWrite_Click" />
+                        </Grid>
+
+                        <ListView x:Name="DirectWriteListView" MaxHeight="240" SelectionMode="None">
+                            <ListView.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Padding="6,4" ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="210" />
+                                            <ColumnDefinition Width="170" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="{Binding RequestedFamily}" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                        <TextBlock Grid.Column="1" Text="{Binding ResolvedFileName}" FontFamily="Consolas" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                        <TextBlock Grid.Column="2" Text="{Binding StatusText}" TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                    </StackPanel>
+                </Border>
+
+                <!-- 3. Disk SHA-256 & Windows Update Drift Audit -->
+                <Border Style="{StaticResource SectionCardStyle}">
+                    <StackPanel Spacing="12">
+                        <Grid>
+                            <StackPanel>
+                                <TextBlock Text="文件校验" Style="{StaticResource SubtitleTextBlockStyle}" />
+                                <TextBlock x:Name="VerifySummaryText" TextWrapping="Wrap" Margin="0,0,108,0" FontSize="12" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                            </StackPanel>
+                            <Button x:Name="VerifyButton" Content="重新核验" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Right" VerticalAlignment="Center" Click="RunVerify_Click" />
+                        </Grid>
+
+                        <ListView x:Name="VerifyListView" MaxHeight="220" SelectionMode="None">
+                            <ListView.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Padding="6,4" ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="170" />
+                                            <ColumnDefinition Width="110" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="130" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="{Binding FileName}" FontFamily="Consolas" />
+                                        <TextBlock Grid.Column="1" Text="{Binding FamilyLabel}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        <TextBlock Grid.Column="2" Text="{Binding StatusText}" TextWrapping="Wrap" />
+                                        <TextBlock Grid.Column="3" Text="{Binding ActualSha256Short}" FontFamily="Consolas" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                    </StackPanel>
+                </Border>
+
+                <!-- 4. Win11 Native Fluent 2 SettingsCards (CommunityToolkit.WinUI) -->
+                <StackPanel x:Name="MaintenancePanel" Spacing="8">
+                    <TextBlock Text="替换方式与维护工具" Style="{StaticResource SubtitleTextBlockStyle}" />
+
+                    <controls:SettingsExpander
+                        Header="替换方式"
+                        Description="设置仅在本次运行期间有效。">
+                        <controls:SettingsExpander.HeaderIcon>
+                            <FontIcon Glyph="&#xE9F5;" />
+                        </controls:SettingsExpander.HeaderIcon>
+                        <controls:SettingsExpander.Items>
+                            <controls:SettingsCard Header="替换模式">
+                                <RadioButtons x:Name="ExecModeRadios" SelectionChanged="ExecModeRadios_SelectionChanged">
+                                    <RadioButton Tag="BootAtomic" Content="重启时替换" IsChecked="True" />
+                                    <RadioButton Tag="HotSwap" Content="立即替换，剩余文件重启时处理" />
+                                </RadioButtons>
+                            </controls:SettingsCard>
+                            <controls:SettingsCard Header="重启文件资源管理器" Description="仅用于立即替换。已打开的文件夹窗口会关闭。">
+                                <ToggleSwitch OnContent="开" OffContent="关" AutomationProperties.Name="重启文件资源管理器" x:Name="ToggleKillExplorer" Toggled="AdvancedOpt_Toggled" />
+                            </controls:SettingsCard>
+                            <controls:SettingsCard Header="优先使用 fontTools" Description="从可变字体生成所需的静态字重。">
+                                <ToggleSwitch OnContent="开" OffContent="关" AutomationProperties.Name="优先使用 fontTools" x:Name="TogglePreferFontTools" IsOn="True" Toggled="AdvancedOpt_Toggled" />
+                            </controls:SettingsCard>
+                        </controls:SettingsExpander.Items>
+                    </controls:SettingsExpander>
+
+                    <controls:SettingsCard
+                        Header="检查占用字体的程序"
+                        Description="只检查清单中已勾选且已安装的字体。">
+                        <controls:SettingsCard.HeaderIcon>
+                            <FontIcon Glyph="&#xE721;" />
+                        </controls:SettingsCard.HeaderIcon>
+                        <Button Content="检查占用" Click="ScanLocks_Click" />
+                    </controls:SettingsCard>
+
+                    <controls:SettingsCard
+                        Header="恢复字体文件权限"
+                        Description="恢复上次操作中校验通过的字体文件的所有者和访问权限。">
+                        <controls:SettingsCard.HeaderIcon>
+                            <FontIcon Glyph="&#xE72E;" />
+                        </controls:SettingsCard.HeaderIcon>
+                        <Button Content="恢复权限" Click="FixAcls_Click" />
+                    </controls:SettingsCard>
+
+                    <controls:SettingsCard
+                        Header="清理系统字体缓存"
+                        Description="清理期间会暂停字体缓存服务。">
+                        <controls:SettingsCard.HeaderIcon>
+                            <FontIcon Glyph="&#xE74D;" />
+                        </controls:SettingsCard.HeaderIcon>
+                        <Button Content="清理缓存" Click="ClearCache_Click" />
+                    </controls:SettingsCard>
+
+                    <controls:SettingsCard
+                        Header="fontTools"
+                        Description="检查 Python 和 fontTools 是否可用">
+                        <controls:SettingsCard.HeaderIcon>
+                            <FontIcon Glyph="&#xE943;" />
+                        </controls:SettingsCard.HeaderIcon>
+                        <Button Content="开始检测" Click="ProbeFontTools_Click" />
+                    </controls:SettingsCard>
+
+                    <controls:SettingsCard
+                        Header="重启到 Windows 恢复环境"
+                        Description="无法正常还原时，可在恢复环境中运行备份目录里的 WinRE-Restore.cmd。">
+                        <controls:SettingsCard.HeaderIcon>
+                            <FontIcon Glyph="&#xE777;" />
+                        </controls:SettingsCard.HeaderIcon>
+                        <Button Content="重启到恢复环境" Click="RebootWinRe_Click" />
+                    </controls:SettingsCard>
+                </StackPanel>
             </StackPanel>
-
-            <InfoBar x:Name="ToolBanner" IsOpen="False" IsClosable="True" />
-
-            <!-- 1. Live WinUI 3 / DirectWrite System Font Verification Matrix -->
-            <Border Style="{StaticResource SectionCardStyle}">
-                <StackPanel Spacing="10">
-                    <TextBlock Text="1. 字体渲染预览" Style="{StaticResource SubtitleTextBlockStyle}" />
-                    <TextBlock Text="按 Windows 11 系统字体名称分别显示，替换生效后会统一变成新字体。"
-                               FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-
-                    <Border Style="{StaticResource SubCardStyle}">
-                        <StackPanel Spacing="8">
-                            <TextBlock FontFamily="Segoe UI Variable Text" FontSize="17" Text="[Segoe UI Variable Text] 设置、开始菜单、文件资源管理器 0123456789 ABCxyz" />
-                            <TextBlock FontFamily="Segoe UI Variable Display" FontSize="20" FontWeight="SemiBold" Text="[Segoe UI Variable Display] Windows 11 标题文字 0123456789" />
-                            <TextBlock FontFamily="Segoe UI" FontSize="16" Text="[Segoe UI] 界面文字 The quick brown fox 0123456789" />
-                            <TextBlock FontFamily="Microsoft YaHei UI" FontSize="16" Text="[Microsoft YaHei UI] 微软雅黑 · 任务管理器与控制面板" />
-                            <TextBlock FontFamily="SimSun" FontSize="16" Text="[SimSun] 宋体 · 简体中文 / 繁體中文 0123456789" />
-                            <TextBlock FontFamily="SimHei" FontSize="16" Text="[SimHei] 黑体预览 0123456789" />
-                            <TextBlock FontFamily="DengXian" FontSize="16" Text="[DengXian] 等线 · 文档与表格正文" />
-                            <TextBlock FontFamily="Tahoma" FontSize="16" Text="[Tahoma] 经典对话框 MS Shell Dlg 2" />
-                            <TextBlock FontFamily="Consolas" FontSize="15" Text="[Consolas] 等宽字体 const x = 1234567890;" />
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
-            </Border>
-
-            <!-- 2. Native DirectWrite COM Live Resolution Probe -->
-            <Border Style="{StaticResource SectionCardStyle}">
-                <StackPanel Spacing="10">
-                    <Grid>
-                        <StackPanel>
-                            <TextBlock Text="2. 当前字体映射" Style="{StaticResource SubtitleTextBlockStyle}" />
-                            <TextBlock Text="查看每个字体族实际使用的文件和 TTC 序号。"
-                                       FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        </StackPanel>
-                        <Button Content="重新检测" HorizontalAlignment="Right" VerticalAlignment="Center" Click="ProbeDirectWrite_Click" />
-                    </Grid>
-
-                    <ListView x:Name="DirectWriteListView" MaxHeight="240" SelectionMode="None">
-                        <ListView.ItemTemplate>
-                            <DataTemplate>
-                                <Grid Padding="6,4" ColumnSpacing="12">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="210" />
-                                        <ColumnDefinition Width="170" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="{Binding RequestedFamily}" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                    <TextBlock Grid.Column="1" Text="{Binding ResolvedFileName}" FontFamily="Consolas" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                                    <TextBlock Grid.Column="2" Text="{Binding StatusText}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                </Grid>
-                            </DataTemplate>
-                        </ListView.ItemTemplate>
-                    </ListView>
-                </StackPanel>
-            </Border>
-
-            <!-- 3. Disk SHA-256 & Windows Update Drift Audit -->
-            <Border Style="{StaticResource SectionCardStyle}">
-                <StackPanel Spacing="12">
-                    <Grid>
-                        <StackPanel>
-                            <TextBlock Text="3. 文件校验" Style="{StaticResource SubtitleTextBlockStyle}" />
-                            <TextBlock x:Name="VerifySummaryText" FontSize="12" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                        </StackPanel>
-                        <Button Content="重新核验" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Right" VerticalAlignment="Center" Click="RunVerify_Click" />
-                    </Grid>
-
-                    <ListView x:Name="VerifyListView" MaxHeight="220" SelectionMode="None">
-                        <ListView.ItemTemplate>
-                            <DataTemplate>
-                                <Grid Padding="6,4" ColumnSpacing="12">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="170" />
-                                        <ColumnDefinition Width="110" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="130" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="{Binding FileName}" FontFamily="Consolas" />
-                                    <TextBlock Grid.Column="1" Text="{Binding FamilyLabel}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    <TextBlock Grid.Column="2" Text="{Binding StatusText}" />
-                                    <TextBlock Grid.Column="3" Text="{Binding ActualSha256Short}" FontFamily="Consolas" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                </Grid>
-                            </DataTemplate>
-                        </ListView.ItemTemplate>
-                    </ListView>
-                </StackPanel>
-            </Border>
-
-            <!-- 4. Win11 Native Fluent 2 SettingsCards (CommunityToolkit.WinUI) -->
-            <StackPanel Spacing="8">
-                <TextBlock Text="4. 替换方式与维护工具" Style="{StaticResource SubtitleTextBlockStyle}" />
-
-                <controls:SettingsExpander
-                    Header="替换方式"
-                    Description="默认在下次启动时自动替换字体文件，不需要关闭正在使用的程序。">
-                    <controls:SettingsExpander.HeaderIcon>
-                        <FontIcon Glyph="&#xE9F5;" />
-                    </controls:SettingsExpander.HeaderIcon>
-                    <controls:SettingsExpander.Items>
-                        <controls:SettingsCard Header="替换模式">
-                            <RadioButtons x:Name="ExecModeRadios" SelectionChanged="ExecModeRadios_SelectionChanged">
-                                <RadioButton Tag="BootAtomic" Content="重启前替换（推荐）" IsChecked="True" />
-                                <RadioButton Tag="HotSwap" Content="立即热替换（失败时改为重启替换）" />
-                            </RadioButtons>
-                        </controls:SettingsCard>
-                        <controls:SettingsCard Header="热替换时重启 explorer.exe" Description="仅在热替换模式下有效">
-                            <ToggleSwitch x:Name="ToggleKillExplorer" Toggled="AdvancedOpt_Toggled" />
-                        </controls:SettingsCard>
-                        <controls:SettingsCard Header="优先使用 fontTools 生成静态字重" Description="可变字体可生成 300–700 的多个静态字重">
-                            <ToggleSwitch x:Name="TogglePreferFontTools" IsOn="True" Toggled="AdvancedOpt_Toggled" />
-                        </controls:SettingsCard>
-                    </controls:SettingsExpander.Items>
-                </controls:SettingsExpander>
-
-                <controls:SettingsCard
-                    Header="检查占用字体的程序"
-                    Description="查看哪些进程正在使用系统字体">
-                    <controls:SettingsCard.HeaderIcon>
-                        <FontIcon Glyph="&#xE721;" />
-                    </controls:SettingsCard.HeaderIcon>
-                    <Button Content="检查占用" Click="ScanLocks_Click" />
-                </controls:SettingsCard>
-
-                <controls:SettingsCard
-                    Header="恢复系统字体标准权限"
-                    Description="改回 NT SERVICE\TrustedInstaller 所有者和权限">
-                    <controls:SettingsCard.HeaderIcon>
-                        <FontIcon Glyph="&#xE72E;" />
-                    </controls:SettingsCard.HeaderIcon>
-                    <Button Content="恢复权限" Click="FixAcls_Click" />
-                </controls:SettingsCard>
-
-                <controls:SettingsCard
-                    Header="清理系统字体缓存"
-                    Description="停止 FontCache 服务并清除缓存文件">
-                    <controls:SettingsCard.HeaderIcon>
-                        <FontIcon Glyph="&#xE74D;" />
-                    </controls:SettingsCard.HeaderIcon>
-                    <Button Content="清理缓存" Click="ClearCache_Click" />
-                </controls:SettingsCard>
-
-                <controls:SettingsCard
-                    Header="检测本机 fontTools"
-                    Description="检查 Python 和 fontTools 是否可用">
-                    <controls:SettingsCard.HeaderIcon>
-                        <FontIcon Glyph="&#xE943;" />
-                    </controls:SettingsCard.HeaderIcon>
-                    <Button Content="开始检测" Click="ProbeFontTools_Click" />
-                </controls:SettingsCard>
-
-                <controls:SettingsCard
-                    Header="重启到 Windows 恢复环境"
-                    Description="需要离线恢复时使用，备份目录和替换包内已提供 WinRE 恢复脚本">
-                    <controls:SettingsCard.HeaderIcon>
-                        <FontIcon Glyph="&#xE777;" />
-                    </controls:SettingsCard.HeaderIcon>
-                    <Button Content="重启到恢复环境" Click="RebootWinRe_Click" />
-                </controls:SettingsCard>
-            </StackPanel>
-        </StackPanel>
-    </ScrollViewer>
+        </ScrollViewer>
+    </Grid>
 </Page>

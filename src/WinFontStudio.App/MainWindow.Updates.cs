@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml.Controls;
+using WinFontStudio.App.Helpers;
 using WinFontStudio.Core.Services;
 
 namespace WinFontStudio.App;
@@ -14,13 +15,16 @@ public sealed partial class MainWindow
     {
         if (_updateTask != null)
         {
+            UpdateItem.Content = "正在取消…";
             _updateTask.Cancel();
             return;
         }
 
         using var cancel = new CancellationTokenSource();
         _updateTask = cancel;
-        UpdateItem.Content = "正在检查 · 取消";
+        UpdateItem.Content = "检查中 · 点击取消";
+        ToolTipService.SetToolTip(UpdateItem, "取消检查更新");
+        string action = "检查更新";
         try
         {
             var assembly = typeof(MainWindow).Assembly.GetName().Version!;
@@ -30,56 +34,76 @@ public sealed partial class MainWindow
             var dialog = new ContentDialog { XamlRoot = RootGrid.XamlRoot, CloseButtonText = "关闭" };
             if (release.Version <= current)
             {
-                dialog.Title = "没有可用更新";
-                dialog.Content = $"当前版本 v{current}，GitHub 最新正式版 {release.Tag}。";
-                await dialog.ShowAsync();
+                dialog.Title = "已是最新版本";
+                dialog.Content = $"当前版本 v{current}";
+                await dialog.ShowQueuedAsync(cancel.Token);
                 return;
             }
 
             dialog.Title = $"发现新版本 {release.Tag}";
-            dialog.Content = $"当前版本 v{current}。将下载 {release.AssetName}，并用 GitHub 官方 SHA-256 校验。\n\n加速下载会使用 gh-proxy.com 或 ghproxy.net，失败后自动切换到 GitHub。";
+            dialog.Content = $"当前版本 v{current}。下载 {release.AssetName} 后会核对 SHA-256。\n\n加速下载依次尝试 gh-proxy.com、ghproxy.net 和 GitHub。";
             dialog.PrimaryButtonText = "加速下载";
             dialog.SecondaryButtonText = "GitHub 直连";
             dialog.CloseButtonText = "稍后";
-            var choice = await dialog.ShowAsync();
+            var choice = await dialog.ShowQueuedAsync(cancel.Token);
             if (choice == ContentDialogResult.None) return;
 
+            action = "下载更新";
+            UpdateItem.Content = "下载中 · 点击取消";
+            ToolTipService.SetToolTip(UpdateItem, "取消下载更新");
+            bool downloading = true;
             var progress = new Progress<string>(message =>
             {
-                if (_updateTask == cancel) UpdateItem.Content = message + " · 取消";
+                if (_updateTask != cancel || !downloading || cancel.IsCancellationRequested) return;
+                UpdateItem.Content = message + " · 取消";
+                ToolTipService.SetToolTip(UpdateItem, $"{message}，点击取消下载");
             });
             string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
             var file = await _updates.DownloadAsync(release, folder, choice == ContentDialogResult.Primary, progress, cancel.Token);
+            downloading = false;
             UpdateItem.Content = "校验通过";
             var done = new ContentDialog
             {
-                XamlRoot = RootGrid.XamlRoot, Title = "新版已下载，校验通过",
-                Content = $"{file}\n\n请先完成当前任务并关闭旧版，再运行这个单文件。原程序和字体备份均已保留。",
+                XamlRoot = RootGrid.XamlRoot, Title = $"{release.Tag} 已下载并通过校验",
+                Content = $"{file}\n\n关闭当前版本后，双击下载的文件启动新版。",
                 PrimaryButtonText = "在文件夹中显示", CloseButtonText = "关闭"
             };
-            if (await done.ShowAsync() == ContentDialogResult.Primary)
+            if (await done.ShowQueuedAsync(cancel.Token) == ContentDialogResult.Primary)
+            {
+                action = "打开下载目录";
                 Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{file}\"") { UseShellExecute = true });
+            }
         }
-        catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+            UpdateItem.Content = $"已取消{action}";
+            ToolTipService.SetToolTip(UpdateItem, "检查更新");
+            _updateTask = null;
+            await Task.Delay(1200);
+        }
         catch (Exception ex)
         {
             var error = new ContentDialog
             {
-                XamlRoot = RootGrid.XamlRoot, Title = "未能完成更新操作",
+                XamlRoot = RootGrid.XamlRoot, Title = $"{action}失败",
                 Content = ex is OperationCanceledException ? "连接超时，请稍后重试。" : ex.Message,
                 PrimaryButtonText = "查看发布页", CloseButtonText = "关闭"
             };
             try
             {
-                if (await error.ShowAsync() == ContentDialogResult.Primary)
+                if (await error.ShowQueuedAsync() == ContentDialogResult.Primary)
                     await Windows.System.Launcher.LaunchUriAsync(new Uri(ReleaseUpdateService.Releases));
             }
             catch (COMException) { /* 窗口已关闭或另一个对话框正在显示。 */ }
         }
         finally
         {
-            _updateTask = null;
-            UpdateItem.Content = "检查更新";
+            if (_updateTask == cancel || _updateTask == null)
+            {
+                _updateTask = null;
+                UpdateItem.Content = "检查更新";
+                ToolTipService.SetToolTip(UpdateItem, "检查 GitHub 正式版更新");
+            }
         }
     }
 }

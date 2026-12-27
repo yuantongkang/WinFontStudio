@@ -48,7 +48,7 @@ public static class PickerHelper
             SuggestedStartLocation = PickerLocationId.Desktop,
             SuggestedFileName = suggestedFileName
         };
-        picker.FileTypeChoices.Add("ZIP 备份归档", new List<string> { ".zip" });
+        picker.FileTypeChoices.Add("ZIP 备份", new List<string> { ".zip" });
 
         var result = await picker.PickSaveFileAsync();
         return result?.Path;

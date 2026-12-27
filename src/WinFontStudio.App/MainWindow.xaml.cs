@@ -23,6 +23,7 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Closed += (_, _) => _updateTask?.Cancel();
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
 
@@ -77,7 +78,8 @@ public sealed partial class MainWindow : Window
 
     public void NavigateTo(string tag)
     {
-        var item = NavView.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(i => i.Tag as string == tag);
+        var item = NavigationItems().FirstOrDefault(i => i.Tag as string == tag);
+        if (item is not { IsEnabled: true }) return;
         if (item != null && !ReferenceEquals(NavView.SelectedItem, item)) NavView.SelectedItem = item;
         var pageType = tag switch
         {
@@ -95,6 +97,15 @@ public sealed partial class MainWindow : Window
             ContentFrame.Navigate(pageType);
             ContentFrame.BackStack.Clear();
         }
+    }
+
+    private IEnumerable<NavigationViewItem> NavigationItems() => NavView.MenuItems.Concat(NavView.FooterMenuItems)
+        .OfType<NavigationViewItem>().Where(i => i.SelectsOnInvoked);
+
+    internal void SetOperationBusy(bool busy)
+    {
+        foreach (var item in NavigationItems()) item.IsEnabled = !busy;
+        UpdateItem.IsEnabled = !busy || _updateTask != null;
     }
 
     private void NavView_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)

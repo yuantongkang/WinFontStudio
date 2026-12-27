@@ -20,7 +20,7 @@
             x:Name="AppTitleBar"
             Grid.Row="0"
             Title="WinFont Studio"
-            Subtitle="系统字体替换与显示调优"
+            Subtitle="Windows 字体设置"
             IsBackButtonVisible="False"
             IsPaneToggleButtonVisible="True"
             PaneToggleRequested="AppTitleBar_PaneToggleRequested">
@@ -42,7 +42,7 @@
             SelectionChanged="NavView_SelectionChanged">
 
             <NavigationView.MenuItems>
-                <NavigationViewItem Content="根源替换" Tag="replace" ToolTipService.ToolTip="选择字体并替换系统字体">
+                <NavigationViewItem Content="替换系统字体" Tag="replace" ToolTipService.ToolTip="选择字体、预览并替换">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE8D2;" />
                     </NavigationViewItem.Icon>
@@ -62,7 +62,7 @@
                         <FontIcon Glyph="&#xE9E9;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
-                <NavigationViewItem Content="备份与还原" Tag="backup" ToolTipService.ToolTip="备份原版字体，随时恢复">
+                <NavigationViewItem Content="备份与还原" Tag="backup" ToolTipService.ToolTip="备份当前字体或还原历史快照">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE81C;" />
                     </NavigationViewItem.Icon>

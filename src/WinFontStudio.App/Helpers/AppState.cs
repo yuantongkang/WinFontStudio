@@ -12,6 +12,44 @@ public sealed class AppState
     public List<FontTargetEntry> Targets { get; } = SystemFontCatalog.CreateDefaultCatalog();
     public ReplacementOptions Options { get; } = new();
 
+    public string DescribeSelection()
+    {
+        var selected = Targets.Where(t => t.IsEnabled && !t.IsProtected).ToList();
+        if (selected.Count == 0) return "尚未选择要处理的字体";
+        int remove = selected.Count(t => t.Action == TargetActionKind.RemoveFile);
+        int custom = selected.Count(t => !string.IsNullOrEmpty(t.CustomSourceFilePath));
+        string summary = $"替换或添加 {selected.Count - remove} 项";
+        if (custom > 0) summary += $"（单独指定 {custom} 项）";
+        if (remove > 0) summary += $"，移除 {remove} 个斜体文件";
+        return summary;
+    }
+
+    public bool? GroupState(TargetCategory category)
+    {
+        if (Options.Preset != ReplacementPreset.Custom)
+            return category == TargetCategory.Monospace ? Options.IncludeMonospace : Options.CleanNativeItalics;
+
+        var group = Targets.Where(t => t.Category == category && !t.IsProtected).ToList();
+        int selected = group.Count(t => t.IsEnabled);
+        if (selected == 0) return false;
+        return selected == group.Count ? true : null;
+    }
+
+    public void SetGroup(TargetCategory category, bool selected)
+    {
+        if (category == TargetCategory.Monospace) Options.IncludeMonospace = selected;
+        else if (category == TargetCategory.ItalicCleanup) Options.CleanNativeItalics = selected;
+        else throw new ArgumentOutOfRangeException(nameof(category));
+
+        if (Options.Preset != ReplacementPreset.Custom)
+        {
+            ApplyCurrentPresetToTargets();
+            return;
+        }
+        foreach (var target in Targets.Where(t => t.Category == category && !t.IsProtected))
+            target.IsEnabled = selected;
+    }
+
     public (SourceFontInfo[] Weights, FontTargetEntry[] Targets, ReplacementOptions Options) CapturePlan() =>
         (AdditionalWeights.ToArray(), Targets.Select(t => t.Copy()).ToArray(), Options.Copy());
 

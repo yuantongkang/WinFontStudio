@@ -44,8 +44,8 @@ public sealed class SourceFontInfo
             var kind = IsVariableFont
                 ? $"可变字体 ({string.Join(", ", Axes.Select(a => $"{a.Tag} {a.MinValue:0}-{a.MaxValue:0}"))})"
                 : IsCollection
-                    ? $"TTC 字体合集 ({FaceCount} faces)"
-                    : $"静态字体 (字重 {WeightClass}{(IsItalic ? " Italic" : "")})";
+                    ? $"TTC 字体集（{FaceCount} 款字体）"
+                    : $"静态字体 (字重 {WeightClass}{(IsItalic ? " 斜体" : "")})";
             return $"{kind} · {FileSizeBytes / (1024.0 * 1024.0):F1} MB · {Coverage.TotalCodepoints:N0} 字符";
         }
     }

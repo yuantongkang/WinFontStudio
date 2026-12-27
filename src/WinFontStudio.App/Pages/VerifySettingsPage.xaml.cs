@@ -22,59 +22,92 @@ public sealed partial class VerifySettingsPage : Page
         var opts = AppState.Current.Options;
         ExecModeRadios.SelectedIndex = opts.ExecutionMode == ExecutionMode.HotSwapWithBootFallback ? 1 : 0;
         ToggleKillExplorer.IsOn = opts.KillExplorerOnHotSwap;
+        ToggleKillExplorer.IsEnabled = opts.ExecutionMode == ExecutionMode.HotSwapWithBootFallback;
         TogglePreferFontTools.IsOn = opts.PreferFontToolsInstancer;
         _isInitialized = true;
         Loaded += async (_, _) => await RefreshAsync();
     }
 
-    private bool _refreshing;
+    private SystemVerifyReport? _report;
 
     private async Task RefreshAsync(bool notify = false)
     {
-        if (_refreshing) return;
-        _refreshing = true;
+        ProbeButton.IsEnabled = VerifyButton.IsEnabled = false;
+        foreach (var control in MaintenancePanel.Children.OfType<Control>()) control.IsEnabled = false;
+        ProbeButton.Content = "检测中…";
+        VerifyButton.Content = "核验中…";
+        VerifySummaryText.Text = "正在核对字体文件…";
+        ToolBanner.ShowBusy("正在检测字体映射和文件…");
+        var reportTask = Task.Run(() => _verify.RunVerification(AppState.Current.Options.OutputDataRoot));
+        var probeTask = Task.Run(() => _dwrite.ProbeFamilies());
         try
         {
-            var root = AppState.Current.Options.OutputDataRoot;
-            var report = await Task.Run(() => _verify.RunVerification(root));
-            BindReport(report);
-            RunDirectWriteProbe();
-            if (notify) ShowBanner(InfoBarSeverity.Informational, "校验已刷新", VerifySummaryText.Text);
+            await Task.WhenAll(reportTask, probeTask);
         }
-        catch (Exception ex) { ShowBanner(InfoBarSeverity.Error, "校验失败", ex.Message); }
-        finally { _refreshing = false; }
-    }
-
-    private void BindReport(SystemVerifyReport report)
-    {
-        VerifyListView.ItemsSource = report.Items;
-        string cacheText = report.FontCacheServiceStatus switch
+        catch (Exception ex)
         {
-            "Running" => "运行中",
-            "Stopped" => "已停止",
-            "Unknown" => "未知",
-            "N/A" => "不适用",
-            _ => report.FontCacheServiceStatus
-        };
-        VerifySummaryText.Text = $"最近部署：{report.LatestManifestId} · 校验通过 {report.PassedCount}/{report.TotalChecked} · 待重启 {report.PendingRenameCount} 项 · 字体缓存：{cacheText}";
+            string title = reportTask.IsCompletedSuccessfully ? "无法检测字体映射"
+                : probeTask.IsCompletedSuccessfully ? "无法核验字体文件" : "无法读取字体状态";
+            ToolBanner.ShowStatus(InfoBarSeverity.Error, title, ex.Message);
+        }
+        finally
+        {
+            ProbeButton.Content = "重新检测";
+            VerifyButton.Content = "重新核验";
+            ProbeButton.IsEnabled = VerifyButton.IsEnabled = true;
+            foreach (var control in MaintenancePanel.Children.OfType<Control>()) control.IsEnabled = true;
+        }
+        DirectWriteListView.ItemsSource = probeTask.IsCompletedSuccessfully ? await probeTask : null;
+        if (!reportTask.IsCompletedSuccessfully)
+        {
+            _report = null;
+            VerifyListView.ItemsSource = null;
+            VerifySummaryText.Text = "读取失败，请重新核验。";
+            return;
+        }
+        var report = await reportTask;
+        _report = report;
+        VerifyListView.ItemsSource = report.Items;
+        UpdateSummary(report.FontCacheServiceStatus);
+        if (probeTask.IsCompletedSuccessfully) ShowReportStatus(report, notify);
     }
 
-    private void RunDirectWriteProbe()
+    private void ShowReportStatus(SystemVerifyReport report, bool notify)
     {
-        var list = _dwrite.ProbeFamilies();
-        DirectWriteListView.ItemsSource = list;
+        if (report.OperationIncomplete)
+            ToolBanner.ShowStatus(InfoBarSeverity.Warning, "上次操作未确认完成", "请先核对待重启的文件和备份，再决定是否重新替换或还原。");
+        else if (report.PendingRenameCount > 0)
+            ToolBanner.ShowStatus(InfoBarSeverity.Informational, $"{report.PendingRenameCount} 项等待重启", "重启电脑后再核验。");
+        else if (report.FailedCount > 0)
+            ToolBanner.ShowStatus(InfoBarSeverity.Warning, $"{report.FailedCount} 项与记录不符", "请在“文件校验”中查看详情。");
+        else if (notify && report.TotalChecked == 0)
+            ToolBanner.ShowStatus(InfoBarSeverity.Informational, "暂无可核验的文件");
+        else if (notify)
+            ToolBanner.ShowStatus(InfoBarSeverity.Success, $"{report.PassedCount} 项文件校验通过");
+        else ToolBanner.IsOpen = false;
     }
 
-    private void ProbeDirectWrite_Click(object sender, RoutedEventArgs e)
+    private void UpdateSummary(string cacheStatus)
     {
-        RunDirectWriteProbe();
-        ShowBanner(InfoBarSeverity.Success, "检测完成", "已重新读取各字体当前使用的文件。");
+        if (_report == null) return;
+        string result = _report.TotalChecked == 0 ? "暂无可核验的文件"
+            : $"最近操作 {_report.LatestManifestId} · 通过 {_report.PassedCount}/{_report.TotalChecked}";
+        VerifySummaryText.Text = $"{result} · 待重启 {_report.PendingRenameCount} 项 · 字体缓存{cacheStatus}";
     }
 
-    private async void RunVerify_Click(object sender, RoutedEventArgs e)
+    private async void ProbeDirectWrite_Click(object sender, RoutedEventArgs e)
     {
-        await RefreshAsync(notify: true);
+        await ToolBanner.RunAsync(PageScroll, "检测字体映射", async () =>
+        {
+            var entries = await Task.Run(() => _dwrite.ProbeFamilies());
+            DirectWriteListView.ItemsSource = entries;
+            int found = entries.Count(entry => entry.Found);
+            ToolBanner.ShowStatus(found > 0 ? InfoBarSeverity.Success : InfoBarSeverity.Warning,
+                $"找到 {found}/{entries.Count} 个字体族", found == 0 ? "请查看各行的检测结果。" : "");
+        });
     }
+
+    private async void RunVerify_Click(object sender, RoutedEventArgs e) => await RefreshAsync(notify: true);
 
     private void ExecModeRadios_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -84,6 +117,7 @@ public sealed partial class VerifySettingsPage : Page
             AppState.Current.Options.ExecutionMode = tag == "HotSwap"
                 ? ExecutionMode.HotSwapWithBootFallback
                 : ExecutionMode.BootAtomicMoveFileEx;
+            ToggleKillExplorer.IsEnabled = tag == "HotSwap";
         }
     }
 
@@ -96,100 +130,65 @@ public sealed partial class VerifySettingsPage : Page
 
     private async void ScanLocks_Click(object sender, RoutedEventArgs e)
     {
-        string[] coreFiles =
+        await ToolBanner.RunAsync(PageScroll, "检查字体占用", async () =>
         {
-            Path.Combine(AclAndCacheService.WindowsFontsDir, "segoeui.ttf"),
-            Path.Combine(AclAndCacheService.WindowsFontsDir, "SegUIVar.ttf"),
-            Path.Combine(AclAndCacheService.WindowsFontsDir, "msyh.ttc"),
-            Path.Combine(AclAndCacheService.WindowsFontsDir, "simsun.ttc")
-        };
-
-        List<LockingProcessInfo> locks;
-        try { locks = await Task.Run(() => _lockInspector.InspectLocks(coreFiles)); }
-        catch (Exception ex) { ShowBanner(InfoBarSeverity.Error, "检查占用失败", ex.Message); return; }
-        if (locks.Count == 0)
-        {
-            ShowBanner(InfoBarSeverity.Success, "没有发现占用字体的程序",
-                "未发现阻止替换的普通程序，重启时会自动完成替换。");
-        }
-        else
-        {
+            var coreFiles = AppState.Current.Targets.Where(t => t.IsEnabled && !t.IsProtected)
+                .Select(t => Path.Combine(AclAndCacheService.WindowsFontsDir, t.FileName)).Where(File.Exists).ToArray();
+            if (coreFiles.Length == 0)
+            {
+                ToolBanner.ShowStatus(InfoBarSeverity.Informational, "没有可检查的文件", "请在系统字体清单中勾选已安装的字体。");
+                return;
+            }
+            var locks = await Task.Run(() => _lockInspector.InspectLocks(coreFiles));
+            if (locks.Count == 0)
+            {
+                ToolBanner.ShowStatus(InfoBarSeverity.Success, $"已检查 {coreFiles.Length} 个文件，未发现占用");
+                return;
+            }
             string detail = string.Join("、", locks.Take(10).Select(l => $"{l.ApplicationName} (PID {l.ProcessId})"));
-            ShowBanner(InfoBarSeverity.Informational, $"有 {locks.Count} 个程序正在使用系统字体",
-                $"占用进程：{detail}。建议使用默认的“重启前替换”，无需关闭这些程序。");
-        }
+            ToolBanner.ShowStatus(InfoBarSeverity.Informational, $"{locks.Count} 个程序正在使用所选字体",
+                $"{detail}。选择“重启时替换”就不用手动关闭这些程序。");
+        });
     }
 
     private async void FixAcls_Click(object sender, RoutedEventArgs e)
     {
-        try
+        await ToolBanner.RunAsync(PageScroll, "恢复字体权限", async () =>
         {
-            var (fixedCnt, warns) = await Task.Run(() => _verify.FinalizeLatestDeploymentAcls(AppState.Current.Options.OutputDataRoot));
-            ShowBanner(
-                warns.Count == 0 ? InfoBarSeverity.Success : InfoBarSeverity.Warning,
-                $"权限已恢复（{fixedCnt} 个文件）",
-                warns.Count == 0
-                    ? "字体所有者已恢复为 NT SERVICE\\TrustedInstaller。"
-                    : $"已处理 {fixedCnt} 个文件，另有 {warns.Count} 条提示：{string.Join("；", warns.Take(3))}");
-        }
-        catch (Exception ex)
-        {
-            ShowBanner(InfoBarSeverity.Error, "恢复权限失败", ex.Message);
-        }
+            var (count, warnings) = await Task.Run(() => _verify.FinalizeLatestDeploymentAcls(AppState.Current.Options.OutputDataRoot));
+            string title = count == 0 ? "未恢复任何文件的权限" : $"已恢复 {count} 个文件的权限";
+            ToolBanner.ShowStatus(warnings.Count == 0 ? InfoBarSeverity.Success : InfoBarSeverity.Warning,
+                title, string.Join("；", warnings.Take(3)));
+        });
     }
 
     private async void ClearCache_Click(object sender, RoutedEventArgs e)
     {
-        try
+        await ToolBanner.RunAsync(PageScroll, "清理字体缓存", async () =>
         {
-            var (_, summary) = await Task.Run(() => _acl.ClearSystemFontCache());
-            ShowBanner(InfoBarSeverity.Success, "字体缓存已清理", summary);
-            await RefreshAsync();
-        }
-        catch (Exception ex)
-        {
-            ShowBanner(InfoBarSeverity.Error, "清理缓存失败", ex.Message);
-        }
+            var (_, summary, warning) = await Task.Run(() => _acl.ClearCache());
+            ToolBanner.ShowStatus(warning == null ? InfoBarSeverity.Success : InfoBarSeverity.Warning, summary);
+            try { UpdateSummary(await Task.Run(() => _acl.GetFontCacheServiceStatus())); }
+            catch (Exception) { UpdateSummary("状态未知"); }
+        });
     }
 
     private async void ProbeFontTools_Click(object sender, RoutedEventArgs e)
     {
-        var probe = await _fontTools.ProbeAsync();
-        if (probe.IsAvailable)
+        await ToolBanner.RunAsync(PageScroll, "检测 fontTools", async () =>
         {
-            ShowBanner(InfoBarSeverity.Success, "已检测到 fontTools",
-                $"Python：{probe.PythonExecutable} · fontTools {probe.VersionText}。可变字体会生成 300/350/400/600/700 静态字重。");
-        }
-        else
-        {
-            ShowBanner(InfoBarSeverity.Informational, "未检测到 fontTools",
-                "不影响使用：鸿蒙、小米等字体自带多个字重，可变字体会用内置方式处理。如需精确静态字重，可安装 Python 和 fonttools。");
-        }
+            var probe = await _fontTools.ProbeAsync();
+            if (probe.IsAvailable)
+                ToolBanner.ShowStatus(InfoBarSeverity.Success, $"已找到 fontTools {probe.VersionText}", probe.PythonExecutable ?? "");
+            else
+                ToolBanner.ShowStatus(InfoBarSeverity.Informational, "未找到 fontTools", "仍可使用内置处理方式，部分字重可能显示相同。");
+        });
     }
 
     private async void RebootWinRe_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new ContentDialog
-        {
-            XamlRoot = XamlRoot,
-            Title = "重启到 Windows 恢复环境？",
-            Content = "电脑将在 5 秒后重启并进入 Windows 恢复环境，可在“疑难解答 → 高级选项 → 命令提示符”中操作。\n\n" +
-                      "备份目录（C:\\ProgramData\\WinFontStudio\\Backups\\）和导出的替换包内都有 WinRE 恢复脚本，运行后会按实际盘符完成恢复。",
-            PrimaryButtonText = "重启到恢复环境",
-            CloseButtonText = "取消"
-        };
-
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
-        {
-            _acl.RebootToAdvancedStartup(5);
-        }
-    }
-
-    private void ShowBanner(InfoBarSeverity severity, string title, string message)
-    {
-        ToolBanner.Severity = severity;
-        ToolBanner.Title = title;
-        ToolBanner.Message = message;
-        ToolBanner.IsOpen = true;
+        string backups = Path.Combine(AppState.Current.Options.OutputDataRoot, "Backups");
+        await ToolBanner.ConfirmRestartAsync(PageScroll, () => _acl.RebootToAdvancedStartup(),
+            $"\n\n进入“疑难解答 → 高级选项 → 命令提示符”，在 {backups} 对应的快照目录中运行 WinRE-Restore.cmd。");
     }
 }
