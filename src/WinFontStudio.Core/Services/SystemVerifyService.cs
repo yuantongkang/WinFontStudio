@@ -34,13 +34,19 @@ public sealed class SystemVerifyService
         return latest == null ? null : FontOperation.ForDeployment(latest) with { Completed = true };
     }
 
-    public SystemVerifyReport RunVerification(string dataRoot) =>
-        Verify(ResolveLatest(dataRoot), AclAndCacheService.WindowsFontsDir, _registry.PendingFontMoves(), _acl.GetFontCacheServiceStatus());
+    public SystemVerifyReport RunVerification(string dataRoot)
+    {
+        var baseline = new BackupRestoreService().FindBackup(dataRoot, BackupRestoreService.GoldenBaselineId);
+        return Verify(ResolveLatest(dataRoot), AclAndCacheService.WindowsFontsDir, _registry.PendingFontMoves(),
+            _acl.GetFontCacheServiceStatus(), _registry.ReadInstalledFontRegistryValues().Values, baseline?.Originals);
+    }
 
-    internal static SystemVerifyReport Verify(FontOperation? operation, string directory, IReadOnlyList<string> pending, string cacheStatus)
+    internal static SystemVerifyReport Verify(FontOperation? operation, string directory, IReadOnlyList<string> pending,
+        string cacheStatus, IEnumerable<string>? registeredFiles = null, IEnumerable<BackupFileRecord>? originals = null)
     {
         var items = new List<VerifyItemResult>();
         var queued = pending.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var missingItalics = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (operation != null)
         {
             var expected = new VerifyItemResult[operation.Expected.Count];
@@ -50,7 +56,13 @@ public sealed class SystemVerifyService
                 expected[i] = Check(file.FileName, file.Kind, file.Sha256);
             });
             items.AddRange(expected);
-            foreach (string name in operation.Absent) items.Add(Check(name, "移除", null));
+            foreach (string name in operation.Absent)
+            {
+                var item = Check(name, "移除", null);
+                items.Add(item);
+                if (!operation.Restore && item.HashMatchesExpected && FontFiles.SegoeUiItalics.Contains(name))
+                    missingItalics.Add(name);
+            }
         }
 
         VerifyItemResult Check(string name, string kind, string? expected)
@@ -65,7 +77,7 @@ public sealed class SystemVerifyService
             bool match = error == null && string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase);
             string status = error ?? (queued.Contains(name) ? "待重启" : expected == null
                 ? match ? "已移除" : "仍然存在"
-                : match ? "已生效" : actual == null ? "文件缺失" : "文件已变化");
+                : match ? "文件一致" : actual == null ? "文件缺失" : "文件已变化");
             return new VerifyItemResult
             {
                 FileName = name,
@@ -83,10 +95,23 @@ public sealed class SystemVerifyService
             };
         }
 
+        // A later replacement may no longer list the files removed by an earlier version.
+        foreach (var file in originals ?? [])
+        {
+            if (FontFiles.SegoeUiItalics.Contains(file.FileName) && !File.Exists(Path.Combine(directory, file.FileName)))
+                missingItalics.Add(file.FileName);
+        }
+
+        // An older backup can contain the font files without their Fonts registry entries.
+        var registered = registeredFiles?.Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var unregistered = registered == null ? [] : FontFiles.SegoeUiItalics
+            .Where(name => !registered.Contains(name) && File.Exists(Path.Combine(directory, name))).ToArray();
         int pass = items.Count(i => i.HashMatchesExpected);
         return new SystemVerifyReport
         {
             LatestManifestId = operation == null ? "无" : (operation.Restore ? "还原 " : "") + operation.SnapshotId,
+            MissingSegoeUiItalics = missingItalics.ToArray(),
+            UnregisteredSegoeUiItalics = unregistered,
             OperationIncomplete = operation is { Completed: false }, TotalChecked = items.Count,
             PassedCount = pass, FailedCount = items.Count - pass, PendingRenameCount = pending.Count,
             FontCacheServiceStatus = cacheStatus, Items = items

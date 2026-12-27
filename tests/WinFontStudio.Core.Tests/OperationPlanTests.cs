@@ -107,6 +107,53 @@ public sealed class OperationPlanTests : IDisposable
     }
 
     [Fact]
+    public void MissingSegoeItalicIsReportedEvenWhenTheDeploymentMatches()
+    {
+        var snapshot = Snapshot(1, "segoeui.ttf", "before", "after");
+        snapshot.Originals.Add(new() { FileName = "SEGUILI.TTF", WasRemoved = true });
+        var operation = FontOperation.ForDeployment(snapshot) with { Completed = true };
+        SystemVerifyReport Verify(FontOperation op) => SystemVerifyService.Verify(op, root.FullName, [], "");
+
+        var report = Verify(operation);
+        Assert.Equal(2, report.PassedCount);
+        Assert.Equal("SEGUILI.TTF", Assert.Single(report.MissingSegoeUiItalics));
+        Assert.Empty(Verify(operation with { Restore = true }).MissingSegoeUiItalics);
+        Assert.Empty(Verify(operation with { Absent = ["ariali.ttf"] }).MissingSegoeUiItalics);
+        File.WriteAllText(Path.Combine(root.FullName, "SEGUILI.TTF"), "restored");
+        Assert.Empty(Verify(operation).MissingSegoeUiItalics);
+    }
+
+    [Fact]
+    public void LaterDeploymentStillDetectsMissingItalicsFromTheFirstBackup()
+    {
+        var first = Snapshot(1, "seguili.ttf", "original", "replacement");
+        File.Delete(Path.Combine(root.FullName, "seguili.ttf"));
+        var later = Snapshot(2, "segoeui.ttf", "before", "after");
+        var operation = FontOperation.ForDeployment(later) with { Completed = true };
+        SystemVerifyReport Check() => SystemVerifyService.Verify(operation, root.FullName, [], "", ["seguili.ttf"], first.Originals);
+
+        Assert.Equal("seguili.ttf", Assert.Single(Check().MissingSegoeUiItalics));
+        File.WriteAllText(Path.Combine(root.FullName, "seguili.ttf"), "original");
+        Assert.Empty(Check().MissingSegoeUiItalics);
+    }
+
+    [Fact]
+    public void RestoredSegoeItalicNeedsARegistrationEvenIfTheFileMatches()
+    {
+        var snapshot = Snapshot(1, "seguili.ttf", "original", "original");
+        var plan = RestorePlan.Create(snapshot, [snapshot], root.FullName, null, default);
+        var operation = FontOperation.ForRestore(snapshot, plan) with { Completed = true };
+        SystemVerifyReport Verify(params string[] files) => SystemVerifyService.Verify(operation, root.FullName, [], "", files);
+
+        var missing = Verify("segoeui.ttf");
+        Assert.Equal(1, missing.PassedCount);
+        Assert.Empty(missing.MissingSegoeUiItalics);
+        Assert.Equal("seguili.ttf", Assert.Single(missing.UnregisteredSegoeUiItalics));
+        Assert.Empty(Verify("SEGUILI.TTF").UnregisteredSegoeUiItalics);
+        Assert.Empty(Verify(Path.Combine(root.FullName, "seguili.ttf")).UnregisteredSegoeUiItalics);
+    }
+
+    [Fact]
     public void PendingMovesMatchOnlyTheSystemFontDirectory()
     {
         string[] operations = [@"\??\D:\stage\a", @"!\??\D:\Windows\Fonts\new.ttf", @"\??\D:\Windows\Fonts\old.ttf", "",

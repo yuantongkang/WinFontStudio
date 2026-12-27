@@ -19,7 +19,7 @@ public sealed class ReplacementOptions
     public ReplacementPreset Preset { get; set; } = ReplacementPreset.AggressiveFull;
     public ExecutionMode ExecutionMode { get; set; } = ExecutionMode.BootAtomicMoveFileEx;
     public bool IncludeMonospace { get; set; } = false;
-    public bool CleanNativeItalics { get; set; } = true;
+    public bool CleanNativeItalics { get; set; }
     public bool UpdateFontLink { get; set; } = true;
     public bool UpdateFontSubstitutes { get; set; } = true;
     public bool SyncWindowMetrics { get; set; } = true;
@@ -131,6 +131,8 @@ public sealed class VerifyItemResult
 public sealed class SystemVerifyReport
 {
     public bool OperationIncomplete { get; init; }
+    public IReadOnlyList<string> MissingSegoeUiItalics { get; init; } = [];
+    public IReadOnlyList<string> UnregisteredSegoeUiItalics { get; init; } = [];
     public DateTimeOffset CheckedAt { get; init; } = DateTimeOffset.Now;
     public string LatestManifestId { get; init; } = string.Empty;
     public int TotalChecked { get; init; }

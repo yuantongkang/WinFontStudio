@@ -70,6 +70,24 @@ public sealed class OpenTypeEngineTests
     }
 
     [Fact]
+    public void PresetsKeepNativeItalicsUnlessRemovalIsRequested()
+    {
+        var options = new ReplacementOptions();
+        var catalog = SystemFontCatalog.CreateDefaultCatalog();
+        Assert.False(options.CleanNativeItalics);
+        Assert.DoesNotContain(catalog, t => t.IsEnabled && t.Action == TargetActionKind.RemoveFile);
+
+        foreach (var preset in new[] { ReplacementPreset.CoreSystemUi, ReplacementPreset.AggressiveFull })
+        {
+            SystemFontCatalog.ApplyPreset(catalog, preset, includeMonospace: false, cleanNativeItalics: true);
+            Assert.Contains(catalog, t => t.IsEnabled && t.FileName == "seguili.ttf");
+            SystemFontCatalog.ApplyPreset(catalog, preset, includeMonospace: true, cleanNativeItalics: options.CleanNativeItalics);
+            Assert.Contains(catalog, t => t.IsEnabled && t.FileName == "segoeui.ttf");
+            Assert.DoesNotContain(catalog, t => t.IsEnabled && t.Action == TargetActionKind.RemoveFile);
+        }
+    }
+
+    [Fact]
     public void Catalog_ProtectsSystemIconFontsAcrossAllPresets()
     {
         var catalog = SystemFontCatalog.CreateDefaultCatalog();

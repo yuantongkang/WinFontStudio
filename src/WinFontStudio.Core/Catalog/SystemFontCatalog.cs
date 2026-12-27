@@ -239,7 +239,7 @@ public static class SystemFontCatalog
             Single("lucon.TTF", "Lucida Console", "老版控制台等宽字体", TargetCategory.Monospace, false, false,
                 new FaceSpec(400, "Lucida Console", "Regular", "Lucida Console", "LucidaConsole")),
 
-            // ==================== Italic Cleanup (so Windows synthesizes oblique from new font) ====================
+            // Windows may fall back to downloaded italic faces when the local files are removed.
             RemoveItalic("segoeuii.ttf", "Segoe UI Italic (TrueType)", true, true),
             RemoveItalic("segoeuiz.ttf", "Segoe UI Bold Italic (TrueType)", true, true),
             RemoveItalic("seguili.ttf", "Segoe UI Light Italic (TrueType)", true, true),
@@ -270,7 +270,8 @@ public static class SystemFontCatalog
             Protected("webdings.ttf", "Webdings", "符号字体")
         };
 
-        ApplyPreset(list, ReplacementPreset.AggressiveFull, includeMonospace: false, cleanNativeItalics: true);
+        var defaults = new ReplacementOptions();
+        ApplyPreset(list, defaults.Preset, defaults.IncludeMonospace, defaults.CleanNativeItalics);
         return list;
     }
 
@@ -351,7 +352,7 @@ public static class SystemFontCatalog
     {
         FileName = fileName,
         DisplayTitle = regValueName.Replace(" (TrueType)", ""),
-        Description = "移除后，程序可能用常规字形合成斜体。",
+        Description = "移除后，Windows 可能改用缓存中的斜体。",
         Category = TargetCategory.ItalicCleanup,
         Action = TargetActionKind.RemoveFile,
         DefaultCoreEnabled = coreDefault,

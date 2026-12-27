@@ -21,7 +21,7 @@ public sealed class AppState
         var changes = new List<string>();
         if (selected.Count > remove) changes.Add($"替换或添加 {selected.Count - remove} 项");
         if (custom > 0) changes.Add($"其中单独指定 {custom} 项");
-        if (remove > 0) changes.Add($"移除 {remove} 个斜体文件");
+        if (remove > 0) changes.Add($"移除 {remove} 个斜体文件（部分英文可能变成斜体）");
         return string.Join("，", changes);
     }
 
