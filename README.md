@@ -1,6 +1,6 @@
 <p align="center"><img src="src/WinFontStudio.App/Assets/WinFontStudio.png" width="80" alt=""></p>
-<h1 align="center">WinFont Studio</h1>
-<p align="center">Windows 11 字体替换、字号调整与备份还原</p>
+<h1 align="center">WinFont Studio · Windows 11 系统字体替换工具</h1>
+<p align="center">更换微软雅黑和 Segoe UI，调整界面字号与 ClearType，随时从备份还原。</p>
 
 <p align="center">
   <a href="https://github.com/yuantongkang/WinFontStudio/releases/latest/download/WinFontStudio-win-x64.exe"><img alt="下载 Windows x64 版，适合 Intel 和 AMD 电脑" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD_Windows_x64-Intel_%C2%B7_AMD-0969DA?style=for-the-badge"></a>
@@ -9,16 +9,30 @@
 
 <p align="center">
   <a href="https://github.com/yuantongkang/WinFontStudio/releases/latest">发行说明与校验文件</a> ·
-  <a href="#替换系统字体">替换字体</a> · <a href="#备份与还原">还原</a> ·
+  <a href="#替换系统字体">替换字体</a> · <a href="#调整界面字号和-cleartype">字号与 ClearType</a> ·
+  <a href="#备份与还原">备份与还原</a> ·
   <a href="#检查更新">更新</a> · <a href="#卸载">卸载</a>
 </p>
 
-Intel、AMD 电脑下载 x64 版，骁龙等 ARM 电脑下载 ARM64 版。双击 EXE，按提示授予管理员权限。
+可直接下载 OPPO Sans、鸿蒙黑体（HarmonyOS Sans SC）、MiSans、思源黑体和霞鹜文楷，也可以导入本地字体。新字体缺少的字，沿用系统原字形。
+
+下载后双击 EXE，按提示授予管理员权限。预览字体和导出替换包都不会改动系统字体。
+
+<details>
+<summary>English quick start · Windows 11 system font changer</summary>
+
+Download the [x64 build](https://github.com/yuantongkang/WinFontStudio/releases/latest/download/WinFontStudio-win-x64.exe) for Intel or AMD, or the [ARM64 build](https://github.com/yuantongkang/WinFontStudio/releases/latest/download/WinFontStudio-win-arm64.exe) for Windows on Arm. Run the EXE as administrator. The interface is in Chinese.
+
+Drag a TTF, OTF or TTC file into **替换系统字体** to preview it. Choose the fonts to replace in **系统字体清单**. WinFont Studio keeps the original glyphs for characters missing from your font.
+
+Replacing system fonts changes Windows files and registry entries. Save a backup in **备份与还原** before you start. Click **备份并替换** to apply your selection, then restart when prompted. To undo the changes, open **备份与还原** and select **还原** next to the backup you want.
+
+</details>
 
 <details>
 <summary>界面截图（v0.1.6，部分按钮名称已调整）</summary>
 
-![选择在线字体或导入本地文件](docs/screenshots/01-replace.png)
+![WinFont Studio 的字体选择界面，可下载鸿蒙黑体或导入本地字体](docs/screenshots/01-replace.png)
 ![按类别勾选系统字体](docs/screenshots/02-targets.png)
 ![分项调整字号和字重](docs/screenshots/03-metrics.png)
 ![调整 ClearType 和对比度](docs/screenshots/04-rendering.png)
@@ -40,11 +54,11 @@ Intel、AMD 电脑下载 x64 版，骁龙等 ARM 电脑下载 ARM64 版。双击
 
 **两种预设都可能影响文档排版。** 它们都选中宋体、黑体和等线。默认的全量替换还包括 Arial、Calibri 等西文字体。宋体和新宋体共用 `simsun.ttc`，取消勾选这一项就能同时保留两款字体。
 
-### 单独调整字号和渲染
+### 调整界面字号和 ClearType
 
 只想把菜单的字调大，在「界面字体微调」找到「菜单字体」，把字号从 9 pt 调到 11 pt，点下方「应用修改」。上方的统一设置会同时改动全部 6 项。
 
-「渲染与平滑」从显示器 1 读取 ClearType 强度和对比度。从 v0.1.8 起，选好预设或调好参数后，点「应用到所有显示器」才会生效。
+「渲染与平滑」从显示器 1 读取 ClearType 强度和对比度。选好预设或调好参数后，点「应用到所有显示器」才会生效。
 
 ## 备份与还原
 
@@ -120,7 +134,9 @@ irm https://raw.githubusercontent.com/yuantongkang/WinFontStudio/main/scripts/in
 <details>
 <summary>字体文件如何生成</summary>
 
-程序先按目标字重选取同一字体家族的字形，重写 OpenType 的 `name` 和 `OS/2` 表，再按目标格式生成单字体文件或 TTC 字体集。只有可变字体时，可以用本机的 fontTools 生成静态字重。缺少可用字重时，多个粗细档位可能显示相同。
+程序优先读取本机备份中的原字体，按 Unicode 匹配两款字体共有的字符，替换字形并保留原字体的名称、字宽和行高。TTC 字体集里的每个字面按字体族分别处理。
+
+首次导出时，如果还没有备份，程序会读取本机系统字体。缺少原件的新增字体按目标名称生成。可变字体可以用本机的 fontTools 生成静态字重，缺少可用字重时，多个粗细档位可能显示相同。
 
 替换前会校验生成的文件，备份相关字体和注册表。默认通过 `MoveFileExW` 在下次启动时移动文件。重启后可用 DirectWrite 查看字体映射，用 SHA-256 核对文件内容。
 
@@ -132,7 +148,7 @@ irm https://raw.githubusercontent.com/yuantongkang/WinFontStudio/main/scripts/in
 
 ## Code signing policy
 
-正式版由 [GitHub Actions](https://github.com/yuantongkang/WinFontStudio/actions/workflows/build.yml) 从版本标签构建。v0.1.10 未签名。
+正式版由 [GitHub Actions](https://github.com/yuantongkang/WinFontStudio/actions/workflows/build.yml) 从版本标签构建。v0.1.11 未签名。
 
 The signing workflow is configured for [SignPath.io](https://about.signpath.io) and the [SignPath Foundation](https://signpath.org). When enabled, signing requires manual approval.
 

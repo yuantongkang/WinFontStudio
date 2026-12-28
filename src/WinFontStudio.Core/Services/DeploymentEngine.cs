@@ -65,13 +65,13 @@ public sealed class DeploymentEngine
         string root = settings.OutputDataRoot;
         using var operation = FontFiles.LockOperation(root);
         _registry.EnsureNoPendingFontMoves();
+        await _backup.EnsureBaselineLockedAsync(root, new StageProgress(progress, 0, 12), ct);
         using var work = new WorkingDirectory(Path.Combine(root, "Staging"));
         var package = await _generator.GeneratePackageAsync(primarySource, additionalWeights.ToArray(), targets,
-            settings, Path.Combine(work.DirectoryPath, "fonts"), new StageProgress(progress, 0, 48), ct);
-        progress?.Report(new(49, "检查字体", "正在核对替换包和系统启动字体…"));
+            settings, Path.Combine(work.DirectoryPath, "fonts"), new StageProgress(progress, 12, 48), ct);
+        progress?.Report(new(61, "检查字体", "正在核对替换包和系统启动字体…"));
         ValidatePackage(package, ct);
 
-        await _backup.EnsureBaselineLockedAsync(root, new StageProgress(progress, 50, 12), ct);
         progress?.Report(new(62, "创建快照", "正在保存替换前的字体和注册表…"));
         var snapshot = await _backup.CreatePreDeploySnapshotAsync(root, primarySource, settings.Preset.ToString(),
             package.GeneratedFiles.Select(g => g.FileName), package.FilesToRemove, new StageProgress(progress, 62, 12), ct);

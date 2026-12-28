@@ -1,0 +1,244 @@
+using System.Text;
+using WinFontStudio.Core.Catalog;
+using WinFontStudio.Core.Models;
+using WinFontStudio.Core.OpenType;
+using WinFontStudio.Core.Services;
+using Xunit;
+using static WinFontStudio.Core.OpenType.BigEndianIO;
+
+namespace WinFontStudio.Core.Tests;
+
+public sealed class GlyphOverlayTests : IDisposable
+{
+    private readonly DirectoryInfo root = Directory.CreateTempSubdirectory("wfs-overlay-");
+    public void Dispose() => root.Delete(true);
+
+    private static byte[] Triangle(ushort size)
+    {
+        var data = new byte[24];
+        WriteUInt16(data, 0, 1);
+        WriteUInt16(data, 6, size);
+        WriteUInt16(data, 8, size);
+        WriteUInt16(data, 10, 2);
+        data[14] = 0x31;
+        data[15] = 0x21;
+        data[16] = 0x01;
+        WriteUInt16(data, 17, size);
+        WriteUInt16(data, 19, (ushort)-size);
+        WriteUInt16(data, 21, size);
+        return data;
+    }
+
+    private static byte[] Composite(ushort child)
+    {
+        var data = new byte[18];
+        WriteUInt16(data, 0, 0xFFFF);
+        WriteUInt16(data, 10, 3);
+        WriteUInt16(data, 12, child);
+        WriteUInt16(data, 14, 20);
+        return data;
+    }
+
+    private static SfntFont Face(string family, ushort units, params (int Code, byte[] Glyph)[] items)
+    {
+        var font = new SfntFont();
+        font.Tables["name"] = NameTableEditor.Serialize([new(3, 1, 0x409, 1, Encoding.BigEndianUnicode.GetBytes(family))]);
+        font.Tables["OS/2"] = new byte[96];
+        var head = font.Tables["head"] = new byte[54];
+        WriteUInt16(head, 18, units);
+        var maxp = font.Tables["maxp"] = new byte[32];
+        WriteUInt32(maxp, 0, 0x10000);
+        WriteUInt16(maxp, 4, (ushort)(items.Length + 1));
+        var hhea = font.Tables["hhea"] = new byte[36];
+        WriteUInt16(hhea, 34, 1);
+        var hmtx = font.Tables["hmtx"] = new byte[4 + items.Length * 2];
+        WriteUInt16(hmtx, 0, units);
+        var loca = font.Tables["loca"] = new byte[(items.Length + 2) * 2];
+        var cmap = font.Tables["cmap"] = new byte[28 + items.Length * 12];
+        WriteUInt16(cmap, 2, 1);
+        WriteUInt16(cmap, 4, 3);
+        WriteUInt16(cmap, 6, 10);
+        WriteUInt32(cmap, 8, 12);
+        WriteUInt16(cmap, 12, 12);
+        WriteUInt32(cmap, 16, (uint)cmap.Length - 12);
+        WriteUInt32(cmap, 24, (uint)items.Length);
+        using var glyphs = new MemoryStream();
+        glyphs.Write(Triangle(25));
+        WriteUInt16(loca, 2, (ushort)(glyphs.Length / 2));
+        for (int index = 0; index < items.Length; index++)
+        {
+            int offset = 28 + index * 12;
+            WriteUInt32(cmap, offset, (uint)items[index].Code);
+            WriteUInt32(cmap, offset + 4, (uint)items[index].Code);
+            WriteUInt32(cmap, offset + 8, (uint)index + 1);
+            glyphs.Write(items[index].Glyph);
+            WriteUInt16(loca, 4 + index * 2, (ushort)(glyphs.Length / 2));
+        }
+        font.Tables["glyf"] = glyphs.ToArray();
+        return font;
+    }
+
+    [Fact]
+    public void OverlayUsesUnicodeAndKeepsOriginalIdentitySpacingAndFallback()
+    {
+        var original = Face("Original", 2048, ('A', Triangle(150)), ('B', Composite(1)), (0x20000, Triangle(60)));
+        var donor = Face("New", 1000, ('0', Triangle(500)), ('A', Composite(1)));
+        var bytes = original.ToBytes();
+        var overlay = GlyphOverlay.Apply(original, new TrueTypeFace(donor), default);
+        var result = new TrueTypeFace(overlay);
+        Assert.Equal(bytes, original.ToBytes());
+        foreach (string tag in new[] { "name", "cmap", "OS/2" }) Assert.Equal(original.Tables[tag], overlay.Tables[tag]);
+        Assert.Equal(2048, result.Advance(1));
+        Assert.Equal(41, result.Bearing(1));
+        Assert.Equal(1065, ReadInt16(result.Glyph(1), 6));
+        Assert.Equal(170, ReadInt16(result.Glyph(2), 6));
+        Assert.Equal(Triangle(25), result.Glyph(0).ToArray());
+        Assert.Equal(Triangle(60), result.Glyph(result.Characters[0x20000]).ToArray());
+        SfntFont.Validate(overlay.ToBytes(), "original.ttf");
+    }
+
+    [Fact]
+    public async Task CollectionPreservesOrderAndExtraFacesAndUsesTheFirstBackupOnEveryRun()
+    {
+        var target = SystemFontCatalog.CreateDefaultCatalog().Single(entry => entry.FileName == "msyh.ttc");
+        string donorPath = Path.Combine(root.FullName, "new.ttf");
+        Face("New", 1000, ('A', Triangle(350))).SaveToFile(donorPath);
+        var donor = FontInspector.InspectFile(donorPath);
+        string baseline = root.CreateSubdirectory("Backups").CreateSubdirectory(BackupRestoreService.GoldenBaselineId).FullName;
+        string originalPath = Path.Combine(baseline, "fonts", target.FileName);
+        SfntFont Original(string family, ushort size) => Face(family, 1000, ('A', Triangle(80)), ('B', Triangle(size)));
+        TtcBuilder.BuildToFile([Original("Microsoft YaHei UI", 130), Original("Other", 140), Original("Microsoft YaHei", 150)], originalPath);
+        await new BackupRestoreService().SaveManifestAsync(new BackupManifest
+        {
+            IsGoldenBaseline = true, Id = BackupRestoreService.GoldenBaselineId, BackupDirectory = baseline,
+            Originals = [new() { FileName = target.FileName, OriginalSha256 = Sha256FileHex(originalPath), OriginalSize = new FileInfo(originalPath).Length }]
+        });
+        var generator = new FontPackageGenerator(root.FullName);
+        var options = new ReplacementOptions { OutputDataRoot = root.FullName };
+        Task<GeneratedPackageResult> Export(string name) => generator.GeneratePackageAsync(donor, [], [target], options, Path.Combine(root.FullName, name));
+        var first = await Export("first");
+        string file = Path.Combine(first.OutputDirectory, target.FileName);
+        SfntFont.ValidateFontFile(file);
+        for (int index = 0; index < 3; index++)
+        {
+            var face = new TrueTypeFace(SfntFont.LoadFromFile(file, index));
+            Assert.Equal(index == 1 ? 80 : 350, ReadInt16(face.Glyph(1), 6));
+            Assert.Equal(130 + index * 10, ReadInt16(face.Glyph(2), 6));
+        }
+        File.Copy(file, Path.Combine(root.FullName, target.FileName));
+        Face("New", 1000, ('B', Triangle(440))).SaveToFile(donorPath);
+        donor = FontInspector.InspectFile(donorPath);
+        var second = await Export("second");
+        var replaced = new TrueTypeFace(SfntFont.LoadFromFile(Path.Combine(second.OutputDirectory, target.FileName)));
+        Assert.Equal(80, ReadInt16(replaced.Glyph(1), 6));
+        Assert.Equal(440, ReadInt16(replaced.Glyph(2), 6));
+        File.AppendAllText(originalPath, "corrupt");
+        await Assert.ThrowsAsync<InvalidDataException>(() => Export("corrupt"));
+        Assert.False(Directory.Exists(Path.Combine(root.FullName, "corrupt")));
+    }
+
+    [Fact]
+    public void LegacySemilightRetainsItsStyleAndUsesLegalSelectionFlags()
+    {
+        var original = Face("Segoe UI Semilight", 2048, ('A', Triangle(150)));
+        WriteUInt16(original.Tables["OS/2"], 0, 3);
+        WriteUInt16(original.Tables["OS/2"], 4, 350);
+        WriteUInt16(original.Tables["OS/2"], 62, 0x0100);
+        var donor = Face("New", 1000, ('A', Triangle(480)));
+        var result = GlyphOverlay.Apply(original, new TrueTypeFace(donor), default);
+        SfntFont.Validate(result.ToBytes(), "segoeuisl.ttf");
+        Assert.Equal(3, ReadUInt16(original.Tables["OS/2"], 0));
+        Assert.Equal(4, ReadUInt16(result.Tables["OS/2"], 0));
+        Assert.Equal(original.Tables["OS/2"][2..], result.Tables["OS/2"][2..]);
+    }
+
+    [Fact]
+    public void OpticalSizeAliasElidesOnlyTheOpticalSizeSuffix()
+    {
+        var original = Face("Segoe UI Variable", 2048, ('A', Triangle(150)));
+        var stat = original.Tables["STAT"] = new byte[64];
+        WriteUInt32(stat, 0, 0x10000);
+        WriteUInt16(stat, 4, 8);
+        WriteUInt16(stat, 6, 2);
+        WriteUInt32(stat, 8, 20);
+        WriteUInt16(stat, 12, 2);
+        WriteUInt32(stat, 14, 36);
+        WriteTag(stat, 20, "opsz");
+        WriteTag(stat, 28, "wght");
+        WriteUInt16(stat, 36, 4);
+        WriteUInt16(stat, 38, 16);
+        WriteUInt16(stat, 40, 1);
+        WriteUInt16(stat, 52, 1);
+        WriteUInt16(stat, 54, 1);
+        var alias = original.Clone();
+        alias.NameOpticalSizeAlias(new FaceSpec(400, "Segoe UI Variable Text"));
+        Assert.Equal(0, ReadUInt16(stat, 44));
+        Assert.Equal(2, ReadUInt16(alias.Tables["STAT"], 44));
+        Assert.Equal(0, ReadUInt16(alias.Tables["STAT"], 56));
+    }
+
+    [Fact]
+    public async Task VariableAliasUsesTheOriginalAxesAndTransfersComponentWeightDeltas()
+    {
+        static void AddWeightAxis(SfntFont font, int glyphCount, byte[] firstGlyphDeltas)
+        {
+            var axes = font.Tables["fvar"] = new byte[36];
+            WriteUInt32(axes, 0, 0x10000);
+            WriteUInt16(axes, 4, 16);
+            WriteUInt16(axes, 8, 1);
+            WriteUInt16(axes, 10, 20);
+            WriteTag(axes, 16, "wght");
+            WriteUInt32(axes, 20, 100 << 16);
+            WriteUInt32(axes, 24, 400 << 16);
+            WriteUInt32(axes, 28, 700 << 16);
+            int start = 20 + (glyphCount + 1) * 4;
+            var data = font.Tables["gvar"] = new byte[start + firstGlyphDeltas.Length];
+            WriteUInt32(data, 0, 0x10000);
+            WriteUInt16(data, 4, 1);
+            WriteUInt16(data, 12, (ushort)glyphCount);
+            WriteUInt16(data, 14, 1);
+            WriteUInt32(data, 16, (uint)start);
+            for (int glyph = 2; glyph <= glyphCount; glyph++) WriteUInt32(data, 20 + glyph * 4, (uint)firstGlyphDeltas.Length);
+            firstGlyphDeltas.CopyTo(data, start);
+        }
+
+        var original = Face("Segoe UI Variable", 2000, ('A', Triangle(600)), ('B', Triangle(100)));
+        AddWeightAxis(original, 3, []);
+        original.SaveToFile(Path.Combine(root.FullName, "SegUIVar.ttf"));
+        var donor = Face("Donor", 1000, ('0', Triangle(200)), ('A', Composite(1)));
+        AddWeightAxis(donor, 3, [0, 1, 0, 10, 0, 4, 0x80, 0, 0x40, 0, 0, 10, 0x85, 0x86]);
+        string path = Path.Combine(root.FullName, "donor.ttf");
+        donor.SaveToFile(path);
+        var target = SystemFontCatalog.CreateDefaultCatalog().Single(entry => entry.FileName == "SegUIVarText.ttf");
+        var package = await new FontPackageGenerator(root.FullName).GeneratePackageAsync(FontInspector.InspectFile(path), [],
+            [target], new() { OutputDataRoot = root.FullName, PreferFontToolsInstancer = false }, Path.Combine(root.FullName, "out"));
+        string result = Path.Combine(package.OutputDirectory, target.FileName);
+        Assert.True(SfntFont.ContainsWindowsFamilyName(result, "Segoe UI Variable Text"));
+        var face = SfntFont.LoadFromFile(result);
+        Assert.Equal(original.Tables["fvar"], face.Tables["fvar"]);
+        Assert.Equal(original.Tables["cmap"], face.Tables["cmap"]);
+        var variations = face.Tables["gvar"];
+        int block = (int)ReadUInt32(variations, 16) + (int)ReadUInt32(variations, 24);
+        Assert.Equal(1, ReadUInt16(variations, block));
+        Assert.Equal(0x4000, ReadUInt16(variations, block + 8));
+        int payload = block + ReadUInt16(variations, block + 2);
+        Assert.Equal(3, variations[payload]);
+        Assert.Equal(20, variations[payload + 6]);
+    }
+
+    [Fact]
+    public async Task InvalidCompositeDoesNotPublishOrTouchLiveFile()
+    {
+        string live = Path.Combine(root.FullName, "segoeui.ttf");
+        Face("Segoe UI", 1000, ('A', Triangle(100))).SaveToFile(live);
+        string hash = Sha256FileHex(live);
+        string donor = Path.Combine(root.FullName, "donor.ttf");
+        Face("New", 1000, ('A', Composite(1))).SaveToFile(donor);
+        var target = SystemFontCatalog.CreateDefaultCatalog().Single(entry => entry.FileName == "segoeui.ttf");
+        string destination = Path.Combine(root.FullName, "out");
+        await Assert.ThrowsAsync<InvalidDataException>(() => new FontPackageGenerator(root.FullName).GeneratePackageAsync(
+            FontInspector.InspectFile(donor), [], [target], new() { OutputDataRoot = root.FullName }, destination));
+        Assert.False(Directory.Exists(destination));
+        Assert.Equal(hash, Sha256FileHex(live));
+    }
+}

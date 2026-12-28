@@ -209,13 +209,19 @@ public sealed partial class DirectWriteFontProbeService
     [LibraryImport("dwrite.dll")]
     private static partial int DWriteCreateFactory(int factoryType, ref Guid iid, out IDWriteFactory? factory);
 
-    [GeneratedComInterface]
+    [GeneratedComInterface(StringMarshalling = StringMarshalling.Utf16)]
     [Guid("b859ee5a-d838-4b5b-a2e8-1adc7d93db48")]
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     internal partial interface IDWriteFactory
     {
         [PreserveSig]
         int GetSystemFontCollection(out IDWriteFontCollection? fontCollection, int checkForUpdates);
+        [PreserveSig] int CreateCustomFontCollection(IntPtr loader, IntPtr key, uint size, out IntPtr collection);
+        [PreserveSig] int RegisterFontCollectionLoader(IntPtr loader);
+        [PreserveSig] int UnregisterFontCollectionLoader(IntPtr loader);
+        [PreserveSig] int CreateFontFileReference(string path, IntPtr modified, out IDWriteFontFile file);
+        [PreserveSig] int CreateCustomFontFileReference(IntPtr key, uint size, IntPtr loader, out IntPtr file);
+        [PreserveSig] unsafe int CreateFontFace(int type, uint count, IntPtr* files, uint index, int simulations, out IDWriteFontFace face);
     }
 
     [GeneratedComInterface(StringMarshalling = StringMarshalling.Utf16)]
@@ -280,6 +286,16 @@ public sealed partial class DirectWriteFontProbeService
         [PreserveSig] int GetFontFaceType();
         [PreserveSig] unsafe int GetFiles(ref uint numberOfFiles, IntPtr* fontFiles);
         [PreserveSig] uint GetIndex();
+        [PreserveSig] int GetSimulations();
+        [PreserveSig] int IsSymbolFont();
+        [PreserveSig] void GetMetrics(IntPtr metrics);
+        [PreserveSig] ushort GetGlyphCount();
+        [PreserveSig] int GetDesignGlyphMetrics(IntPtr glyphs, uint count, IntPtr metrics, int sideways);
+        [PreserveSig] int GetGlyphIndices(IntPtr codes, uint count, IntPtr glyphs);
+        [PreserveSig] int TryGetFontTable(uint tag, out IntPtr data, out uint size, out IntPtr context, out int exists);
+        [PreserveSig] void ReleaseFontTable(IntPtr context);
+        [PreserveSig] unsafe int GetGlyphRunOutline(float size, ushort* glyphs, IntPtr advances, IntPtr offsets,
+            uint count, int sideways, int rtl, IOutlineSink sink);
     }
 
     [GeneratedComInterface]
@@ -289,6 +305,7 @@ public sealed partial class DirectWriteFontProbeService
     {
         [PreserveSig] int GetReferenceKey(out IntPtr fontFileReferenceKey, out uint fontFileReferenceKeySize);
         [PreserveSig] int GetLoader(out IDWriteFontFileLoader? fontFileLoader);
+        [PreserveSig] int Analyze(out int supported, out int fileType, out int faceType, out uint faceCount);
     }
 
     [GeneratedComInterface]

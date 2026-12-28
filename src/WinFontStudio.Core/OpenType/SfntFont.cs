@@ -115,6 +115,30 @@ public sealed class SfntFont
         return copy;
     }
 
+    internal void NameOpticalSizeAlias(FaceSpec spec)
+    {
+        Tables["name"] = NameTableEditor.Rewrite(Tables["name"], spec, IsVariable);
+        if (!Tables.TryGetValue("STAT", out var source)) return;
+        var stat = source.ToArray();
+        int axisSize = BigEndianIO.ReadUInt16(stat, 4);
+        int axisCount = BigEndianIO.ReadUInt16(stat, 6);
+        int axes = checked((int)BigEndianIO.ReadUInt32(stat, 8));
+        int valueCount = BigEndianIO.ReadUInt16(stat, 12);
+        int values = checked((int)BigEndianIO.ReadUInt32(stat, 14));
+        const ushort elidableAxisValueName = 2;
+        for (int index = 0; index < valueCount; index++)
+        {
+            int offset = values + BigEndianIO.ReadUInt16(stat, values + index * 2);
+            if (BigEndianIO.ReadUInt16(stat, offset) is not (1 or 2 or 3)) continue;
+            int axis = BigEndianIO.ReadUInt16(stat, offset + 2);
+            if (axis >= axisCount || BigEndianIO.ReadTag(stat, checked(axes + axis * axisSize)) != "opsz") continue;
+            ushort flags = BigEndianIO.ReadUInt16(stat, offset + 4);
+            BigEndianIO.WriteUInt16(stat, offset + 4, (ushort)(flags | elidableAxisValueName));
+        }
+        Tables["STAT"] = stat;
+        Tables.Remove("DSIG");
+    }
+
     public void ApplyFaceSpec(FaceSpec spec, bool keepVariableTables)
     {
         if (!Tables.TryGetValue("name", out var origName))

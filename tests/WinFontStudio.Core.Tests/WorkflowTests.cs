@@ -71,6 +71,14 @@ public sealed class WorkflowTests : IDisposable
         font.SaveToFile(path);
         var info = FontInspector.InspectFile(path);
         Assert.Equal(new FontCoverageInfo(4, 2, 0, 2, 0, false, false, false), info.Coverage);
+        Assert.Throws<InvalidDataException>(() => FontInspector.GlyphMap(cmap, 65535));
+        BigEndianIO.WriteUInt16(cmap, 40, unchecked((ushort)-65));
+        var glyphs = FontInspector.GlyphMap(cmap, 3);
+        Assert.Equal(4, glyphs.Count);
+        Assert.False(glyphs.ContainsKey('A'));
+        Assert.Equal(2, glyphs['C']);
+        Assert.Equal(1, glyphs[0x4E00]);
+        Assert.Equal(2, glyphs[0x4E03]);
     }
 
     [Fact]
@@ -120,7 +128,8 @@ public sealed class WorkflowTests : IDisposable
     {
         var source = FontInspector.InspectFile(Font("source.ttf", "Segoe UI"));
         var targets = SystemFontCatalog.CreateDefaultCatalog();
-        var result = await new FontPackageGenerator().GeneratePackageAsync(source, [], targets, new(), Path.Combine(root, "pack"));
+        var result = await new FontPackageGenerator(root).GeneratePackageAsync(source, [], targets,
+            new() { OutputDataRoot = root }, Path.Combine(root, "pack"));
         Assert.Equal(targets.Count(t => t.IsEnabled && t.Action != TargetActionKind.RemoveFile) + 1, result.GeneratedFiles.Count);
         var original = Assert.Single(result.GeneratedFiles, f => f.Kind == "original-primary");
         Assert.Equal(source.Sha256, original.Sha256);
@@ -197,8 +206,8 @@ public sealed class WorkflowTests : IDisposable
     public async Task OfflineScriptsCheckTheTargetAndInputBeforeReportingSuccess()
     {
         var source = FontInspector.InspectFile(Font("source.ttf"));
-        var package = await new FontPackageGenerator().GeneratePackageAsync(source, [],
-            SystemFontCatalog.CreateDefaultCatalog(), new(), Path.Combine(root, "pack"));
+        var package = await new FontPackageGenerator(root).GeneratePackageAsync(source, [],
+            SystemFontCatalog.CreateDefaultCatalog(), new() { OutputDataRoot = root }, Path.Combine(root, "pack"));
         var zip = Path.Combine(root, "backup.zip");
         await backup.ExportBackupToZipAsync(await Snapshot(), zip);
         var imported = await backup.ImportBackupFromZipAsync(zip, Path.Combine(root, "imported"));
@@ -351,9 +360,9 @@ public sealed class WorkflowTests : IDisposable
         using var source = new CancellationTokenSource();
         var progress = new CancelOnBuild(source);
         var font = FontInspector.InspectFile(Font("source.ttf"));
-        var options = new ReplacementOptions { PrimaryFontDisplayName = "old" };
+        var options = new ReplacementOptions { PrimaryFontDisplayName = "old", OutputDataRoot = root };
         string output = Path.Combine(root, "pack");
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new FontPackageGenerator().GeneratePackageAsync(
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new FontPackageGenerator(root).GeneratePackageAsync(
             font, [], SystemFontCatalog.CreateDefaultCatalog(), options, output, progress, source.Token));
         Assert.False(Directory.Exists(output));
         Assert.Empty(Directory.GetDirectories(root));

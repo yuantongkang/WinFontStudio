@@ -23,6 +23,11 @@ public sealed class GeneratedPackageResult
 public sealed class FontPackageGenerator
 {
     private readonly FontToolsBridge _fontTools = new();
+    private readonly string? systemDirectory;
+
+    public FontPackageGenerator() : this(OperatingSystem.IsWindows() ? AclAndCacheService.WindowsFontsDir : null) { }
+
+    internal FontPackageGenerator(string? systemDirectory) => this.systemDirectory = systemDirectory;
 
     public async Task<GeneratedPackageResult> GeneratePackageAsync(
         SourceFontInfo primarySource,
@@ -110,6 +115,7 @@ public sealed class FontPackageGenerator
 
         var weightFontCache = new Dictionary<int, SfntFont>();
         var sources = new Dictionary<string, SfntFont>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        var donors = new Dictionary<SfntFont, Lazy<TrueTypeFace>>();
         SfntFont Source(string path)
         {
             path = Path.GetFullPath(path);
@@ -118,6 +124,12 @@ public sealed class FontPackageGenerator
             if (expected.TryGetValue(path, out var sha) && sha.Length > 0 && !sha.Equals(BigEndianIO.Sha256Hex(data), StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException($"字体 {Path.GetFileName(path)} 在加载后发生变化，请重新选择字体。");
             sources[path] = font = SfntFont.LoadFromBytes(data);
+            if (font.Tables.ContainsKey("CFF ") || font.Tables.ContainsKey("CFF2"))
+            {
+                string fingerprint = BigEndianIO.Sha256Hex(data);
+                donors[font] = new(() => DirectWriteFontProbeService.ReadCff(font, path, fingerprint, ct));
+            }
+            else donors[font] = new(() => new TrueTypeFace(font));
             return font;
         }
         bool usedFontTools = false;
@@ -151,7 +163,7 @@ public sealed class FontPackageGenerator
                 if (created != null)
                 {
                     usedFontTools = true;
-                    var loaded = SfntFont.LoadFromFile(created);
+                    var loaded = Source(created);
                     weightFontCache[weight] = loaded;
                     return loaded;
                 }
@@ -201,7 +213,8 @@ public sealed class FontPackageGenerator
             for (int j = 0; j < target.Faces.Count; j++)
                 templates[i][j] = await ResolveWeightFontAsync(target.Faces[j].EffectiveInstanceWeight, target.CustomSourceFilePath);
         }
-        var generatedFiles = WriteTargets(activeBuildTargets, templates, outputDirectory, progress, ct);
+        var originals = new OriginalFontStore(options.OutputDataRoot, systemDirectory, ct);
+        var generatedFiles = WriteTargets(activeBuildTargets, templates, originals, donors, outputDirectory, progress, ct);
 
         // Register unmodified primary source font so apps & FontLink can reference it directly
         ct.ThrowIfCancellationRequested();
@@ -245,14 +258,15 @@ public sealed class FontPackageGenerator
     }
 
     private static List<GeneratedFileRecord> WriteTargets(IReadOnlyList<FontTargetEntry> targets,
-        SfntFont[][] templates, string directory, IProgress<OperationProgress>? progress, CancellationToken ct)
+        SfntFont[][] templates, OriginalFontStore originals, IReadOnlyDictionary<SfntFont, Lazy<TrueTypeFace>> donors,
+        string directory, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
         if (targets.Count == 0) return [];
         // TTC faces built from the same template share their large glyph tables on disk.
         long largest = templates.Max(faces => faces.Distinct().Sum(face => face.Tables.Values.Sum(table => table.LongLength)));
         long budget = Math.Min(256L << 20, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 8);
         int limit = Math.Min(targets.Count, Math.Min(FontFiles.WorkerLimit, Math.Max(4, Environment.ProcessorCount / 2)));
-        int workers = (int)Math.Clamp(budget / Math.Max(1, largest), 1, limit);
+        int workers = (int)Math.Clamp(budget / Math.Max(32L << 20, largest * 3), 1, limit);
         var results = new GeneratedFileRecord[targets.Count];
         int next = 0;
         object gate = new();
@@ -268,26 +282,82 @@ public sealed class FontPackageGenerator
                     if (next == targets.Count) return;
                     i = next++;
                     var target = targets[i];
-                    progress?.Report(new(30 + i * 62.0 / targets.Count, "生成替换字体", $"正在生成 {target.FileName} ({target.DisplayTitle})"));
+                    progress?.Report(new(30 + i * 62.0 / targets.Count, "合并字形", $"正在生成 {target.FileName} ({target.DisplayTitle})"));
                 }
                 ct.ThrowIfCancellationRequested();
-                results[i] = WriteTarget(targets[i], templates[i], directory, ref buffer, ct);
+                var entry = targets[i];
+                try
+                {
+                    var faces = BuildFaces(entry, originals, templates[i], donors, ct);
+                    results[i] = WriteTarget(entry, faces, directory, ref buffer, ct);
+                }
+                catch (Exception ex) when (ex is InvalidDataException or OverflowException or ArgumentOutOfRangeException or IndexOutOfRangeException)
+                {
+                    throw new InvalidDataException($"无法生成 {entry.FileName}。{ex.Message}", ex);
+                }
             }
         });
         return results.ToList();
     }
 
-    private static GeneratedFileRecord WriteTarget(FontTargetEntry target, SfntFont[] templates, string directory,
-        ref byte[] buffer, CancellationToken ct)
+    private static SfntFont[] CreateFaces(FontTargetEntry target, SfntFont[] templates)
     {
         bool variable = target.Action is TargetActionKind.ReplaceVariable or TargetActionKind.AddVariable;
-        bool collection = target.Action == TargetActionKind.ReplaceTtc;
         var faces = new SfntFont[templates.Length];
         for (int i = 0; i < faces.Length; i++)
         {
             faces[i] = templates[i].Clone();
             faces[i].ApplyFaceSpec(target.Faces[i], keepVariableTables: variable);
         }
+        return faces;
+    }
+
+    private static SfntFont[] BuildFaces(FontTargetEntry target, OriginalFontStore originals, SfntFont[] templates,
+        IReadOnlyDictionary<SfntFont, Lazy<TrueTypeFace>> donors, CancellationToken ct)
+    {
+        using var original = originals.Open(target.FileName);
+        using var variableBase = original == null && target.Action == TargetActionKind.AddVariable && target.Category == TargetCategory.Win11Variable
+            ? originals.Open("SegUIVar.ttf") : null;
+        if (original == null && variableBase == null) return CreateFaces(target, templates);
+        var reader = new SfntFont.Reader(original ?? variableBase!);
+        if (reader.IsCollection != (target.Action == TargetActionKind.ReplaceTtc) || reader.FaceCount > 256)
+            throw new InvalidDataException("原件的字体集格式与目标不符。");
+        var faces = new SfntFont[reader.FaceCount];
+        int matched = 0;
+        for (int index = 0; index < faces.Length; index++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var face = SfntFont.ReadFace(reader, index);
+            faces[index] = face;
+            if (!face.Tables.TryGetValue("name", out var names)) throw new InvalidDataException("原件缺少字体名称。");
+            if (variableBase != null)
+            {
+                if (!NameTableEditor.ContainsWindowsFamilyName(names, "Segoe UI Variable"))
+                    throw new InvalidDataException("找不到 Segoe UI Variable 主字体。");
+                var alias = GlyphOverlay.Apply(face, donors[templates[0]].Value, ct);
+                alias.NameOpticalSizeAlias(target.Faces[0]);
+                return [alias];
+            }
+            for (int slot = 0; slot < target.Faces.Count; slot++)
+            {
+                var spec = target.Faces[slot];
+                if (!NameTableEditor.ContainsWindowsFamilyName(names, spec.FamilyEn) &&
+                    !(spec.FamilyZhCn != null && NameTableEditor.ContainsWindowsFamilyName(names, spec.FamilyZhCn)) &&
+                    !(spec.FamilyZhTw != null && NameTableEditor.ContainsWindowsFamilyName(names, spec.FamilyZhTw))) continue;
+                faces[index] = GlyphOverlay.Apply(face, donors[templates[slot]].Value, ct);
+                matched++;
+                break;
+            }
+        }
+        if (matched == 0) throw new InvalidDataException("原件中找不到对应的字体族，请检查本机备份。");
+        return faces;
+    }
+
+    private static GeneratedFileRecord WriteTarget(FontTargetEntry target, SfntFont[] faces, string directory,
+        ref byte[] buffer, CancellationToken ct)
+    {
+        bool variable = target.Action is TargetActionKind.ReplaceVariable or TargetActionKind.AddVariable;
+        bool collection = target.Action == TargetActionKind.ReplaceTtc;
         int length = collection ? TtcBuilder.WriteTo(faces, ref buffer) : faces[0].WriteTo(ref buffer);
         ReadOnlySpan<byte> bytes = buffer.AsSpan(0, length);
         SfntFont.Validate(bytes, target.FileName);

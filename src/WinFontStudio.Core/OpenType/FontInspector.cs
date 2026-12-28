@@ -109,11 +109,8 @@ public static class FontInspector
         while (index < sample.Length && sample[index] >= start && sample[index] <= end) index++;
     }
 
-    private static FontCoverageInfo AnalyzeCmap(SfntFont font)
+    private static (int Offset, int Format) SelectCmap(byte[] cmap)
     {
-        if (!font.Tables.TryGetValue("cmap", out var cmap) || cmap.Length < 4)
-            return new FontCoverageInfo(0, 0, 0, 0, 0, false, false, false);
-
         ushort numTables = BigEndianIO.ReadUInt16(cmap, 2);
         int chosenOffset = -1;
         int chosenFormat = -1;
@@ -146,6 +143,14 @@ public static class FontInspector
             }
         }
 
+        return (chosenOffset, chosenFormat);
+    }
+
+    private static FontCoverageInfo AnalyzeCmap(SfntFont font)
+    {
+        if (!font.Tables.TryGetValue("cmap", out var cmap) || cmap.Length < 4)
+            return new FontCoverageInfo(0, 0, 0, 0, 0, false, false, false);
+
         int total = 0, cjkUnified = 0, cjkExtA = 0, latin = 0, punct = 0;
         int simplified = 0, traditional = 0, basic = 0;
         void AddRange(int start, int end)
@@ -161,6 +166,27 @@ public static class FontInspector
             CountSample(Traditional, ref traditional, start, end);
             CountSample(BasicLatin, ref basic, start, end);
         }
+        ReadCmap(cmap, AddRange, null);
+        return new FontCoverageInfo(total, cjkUnified, cjkExtA, latin, punct,
+            simplified == Simplified.Length, traditional == Traditional.Length, basic == BasicLatin.Length);
+    }
+
+    internal static Dictionary<int, ushort> GlyphMap(byte[] cmap, int glyphCount)
+    {
+        var glyphs = new Dictionary<int, ushort>(glyphCount);
+        ReadCmap(cmap, null, (code, glyph) =>
+        {
+            if (glyph >= glyphCount) throw new InvalidDataException("字符映射指向不存在的字形。");
+            if (glyph != 0) glyphs.Add(code, (ushort)glyph);
+        });
+        if (glyphs.Count == 0) throw new InvalidDataException("字体没有可用的 Unicode 字符映射。");
+        return glyphs;
+    }
+
+    private static void ReadCmap(byte[] cmap, Action<int, int>? addRange, Action<int, uint>? map)
+    {
+        if (cmap.Length < 4) throw new InvalidDataException("字符映射表不完整。");
+        var (chosenOffset, chosenFormat) = SelectCmap(cmap);
         if (chosenOffset >= 0)
         {
             if (chosenFormat == 12 && chosenOffset + 16 <= cmap.Length)
@@ -179,8 +205,11 @@ public static class FontInspector
                     if (start > end || end > 0x10FFFF || (g > 0 && start <= previousEnd))
                         throw new InvalidDataException("cmap 分组范围无效。");
                     previousEnd = end;
-                    if (BigEndianIO.ReadUInt32(cmap, gOff + 8) == 0) start++; // .notdef
-                    AddRange((int)start, (int)end);
+                    uint glyph = BigEndianIO.ReadUInt32(cmap, gOff + 8);
+                    if (map != null)
+                        for (uint code = start; code <= end; code++) map((int)code, checked(glyph + (code - start)));
+                    if (glyph == 0) start++;
+                    addRange?.Invoke((int)start, (int)end);
                 }
             }
             else if (chosenFormat == 4 && chosenOffset + 14 <= cmap.Length)
@@ -213,8 +242,10 @@ public static class FontInspector
                     if (rangeOffset == 0)
                     {
                         int missing = (-delta) & 0xFFFF;
-                        AddRange(start, Math.Min(end, missing - 1));
-                        AddRange(Math.Max(start, missing + 1), end);
+                        addRange?.Invoke(start, Math.Min(end, missing - 1));
+                        addRange?.Invoke(Math.Max(start, missing + 1), end);
+                        if (map != null)
+                            for (int code = start; code <= end; code++) map(code, (ushort)(code + delta));
                         continue;
                     }
 
@@ -222,23 +253,17 @@ public static class FontInspector
                     for (int cp = start; cp <= end; cp++)
                     {
                         int glyph = BigEndianIO.ReadUInt16(cmap, glyphStart + (cp - start) * 2);
-                        if (glyph != 0 && ((glyph + delta) & 0xFFFF) != 0) continue;
-                        AddRange(run, cp - 1);
+                        if (glyph != 0 && ((glyph + delta) & 0xFFFF) != 0)
+                        {
+                            map?.Invoke(cp, (ushort)(glyph + delta));
+                            continue;
+                        }
+                        addRange?.Invoke(run, cp - 1);
                         run = cp + 1;
                     }
-                    AddRange(run, end);
+                    addRange?.Invoke(run, end);
                 }
             }
         }
-
-        return new FontCoverageInfo(
-            TotalCodepoints: total,
-            CjkUnifiedCount: cjkUnified,
-            CjkExtACount: cjkExtA,
-            LatinCount: latin,
-            PunctuationCount: punct,
-            SupportsSimplifiedChinese: simplified == Simplified.Length,
-            SupportsTraditionalChinese: traditional == Traditional.Length,
-            SupportsBasicLatinAndDigits: basic == BasicLatin.Length);
     }
 }

@@ -272,6 +272,7 @@ public sealed partial class ReplacePage : Page
             XamlRoot = XamlRoot,
             Title = $"使用“{primary.FamilyName}”替换系统字体？",
             Content = $"{AppState.Current.DescribeSelection()}。另安装 {primary.FamilyName}。\n" +
+                      "只覆盖两款字体共有的字符。新字体缺的字沿用原字形。\n" +
                       (plan.Options.SyncWindowMetrics ? "标题栏、菜单等 6 项将统一改为 9 pt 常规。\n" : "") +
                       $"\n先备份字体和注册表。{timing}写入系统设置后无法取消。",
             PrimaryButtonText = "备份并替换",
