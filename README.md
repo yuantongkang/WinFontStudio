@@ -148,7 +148,7 @@ irm https://raw.githubusercontent.com/yuantongkang/WinFontStudio/main/scripts/in
 
 ## Code signing policy
 
-正式版由 [GitHub Actions](https://github.com/yuantongkang/WinFontStudio/actions/workflows/build.yml) 从版本标签构建。v0.1.11 未签名。
+正式版由 [GitHub Actions](https://github.com/yuantongkang/WinFontStudio/actions/workflows/build.yml) 从版本标签构建。v0.1.12 未签名。
 
 The signing workflow is configured for [SignPath.io](https://about.signpath.io) and the [SignPath Foundation](https://signpath.org). When enabled, signing requires manual approval.
 

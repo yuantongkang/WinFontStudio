@@ -190,7 +190,8 @@ public sealed class FontPackageGenerator
             {
                 ct.ThrowIfCancellationRequested();
                 int w = neededWeights[i];
-                progress?.Report(new OperationProgress(10 + (i * 20.0 / Math.Max(1, neededWeights.Count)), "生成静态字重", $"字重 {w}"));
+                progress?.Report(new OperationProgress(10 + i * 20.0 / neededWeights.Count, "生成静态字重",
+                    $"正在生成字重 {w}（{i + 1}/{neededWeights.Count}）"));
                 await ResolveWeightFontAsync(w, null);
             }
         }

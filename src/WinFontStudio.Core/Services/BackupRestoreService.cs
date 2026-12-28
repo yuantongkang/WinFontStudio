@@ -345,6 +345,7 @@ public sealed class BackupRestoreService
         var registryFiles = new List<string>();
         using var registryWork = new WorkingDirectory(dataRoot);
         string currentReg = Path.Combine(registryWork.DirectoryPath, "current-reg");
+        progress?.Report(new(8, "核对注册表", "正在比较当前设置和备份。"));
         _registry.ExportAllFontRegistryBackups(currentReg);
         foreach (string path in manifest.RegistryBackupFiles)
         {
@@ -364,7 +365,7 @@ public sealed class BackupRestoreService
         {
             ct.ThrowIfCancellationRequested();
             var rec = changed[i].Record;
-            progress?.Report(new OperationProgress(10 + 55.0 * i / changed.Count, "准备还原", rec.FileName));
+            progress?.Report(new(10 + 55.0 * i / changed.Count, "准备还原", $"{rec.FileName}（{i + 1}/{changed.Count}）"));
             string staged = Path.Combine(restoreStage, rec.FileName);
             File.Copy(changed[i].Source, staged);
             if (!string.Equals(BigEndianIO.Sha256FileHex(staged), rec.OriginalSha256, StringComparison.OrdinalIgnoreCase))
@@ -386,17 +387,32 @@ public sealed class BackupRestoreService
         if (addedFiles.Count > 0) Directory.CreateDirectory(removedAddedDir);
         var receipt = FontOperation.ForRestore(manifest, plan);
         _registry.EnsureNoPendingFontMoves();
-        await receipt.SaveAsync(dataRoot, ct);
-        progress?.Report(new OperationProgress(70, "还原系统设置", $"需还原 {registryFiles.Count} 组注册表。") { CanCancel = false });
+        ct.ThrowIfCancellationRequested();
+        progress?.Report(new(67, "保存还原记录", "正在保存本次还原的文件清单。") { CanCancel = false });
+        await receipt.SaveAsync(dataRoot, CancellationToken.None);
         if (addedFiles.Count > 0)
         {
             if (registryFiles.Any(p => Path.GetFileName(p).Equals("Fonts.reg", StringComparison.OrdinalIgnoreCase)))
                 _registry.RemoveAddedFontsRegistryValues([], addedFiles);
         }
-        foreach (string file in registryFiles) _registry.ImportRegistryBackupFile(file);
+        for (int i = 0; i < registryFiles.Count; i++)
+        {
+            string file = registryFiles[i];
+            progress?.Report(new(70 + 5.0 * i / registryFiles.Count, "还原注册表",
+                $"{Path.GetFileName(file)}（{i + 1}/{registryFiles.Count}）") { CanCancel = false });
+            _registry.ImportRegistryBackupFile(file);
+        }
+        int total = changed.Count + addedFiles.Count;
+        int done = 0;
+        void ReportFile(string name)
+        {
+            progress?.Report(new(75 + 13.0 * done / total, "安排重启时还原", $"{name}（{done + 1}/{total}）") { CanCancel = false });
+            done++;
+        }
         foreach (var entry in changed)
         {
             var rec = entry.Record;
+            ReportFile(rec.FileName);
             string dst = Path.Combine(AclAndCacheService.WindowsFontsDir, rec.FileName);
             if (File.Exists(dst)) _acl.PrepareFileForReplacement(dst);
             ScheduleBootMove(Path.Combine(restoreStage, rec.FileName), dst, replaceExisting: true);
@@ -404,12 +420,14 @@ public sealed class BackupRestoreService
         }
         foreach (var name in addedFiles)
         {
+            ReportFile(name);
             string current = Path.Combine(AclAndCacheService.WindowsFontsDir, name);
             _acl.PrepareFileForReplacement(current);
             ScheduleBootMove(current, Path.Combine(removedAddedDir, name), replaceExisting: true);
             stage.Retain();
         }
 
+        progress?.Report(new(89, "保存还原结果", "正在更新备份记录。") { CanCancel = false });
         manifest.Status = summary.RebootRequired ? "restore-scheduled" : "restored";
         await SaveManifestAsync(manifest);
         await receipt.CompleteAsync(dataRoot);

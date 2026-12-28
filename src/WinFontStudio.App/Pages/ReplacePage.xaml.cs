@@ -21,6 +21,7 @@ public sealed partial class ReplacePage : Page
     private FontOperationProgress? _operation;
     private bool _pendingRestart;
     private readonly Queue<string> _logLines = new();
+    private bool _logRefreshQueued;
     private bool IsBusy => _operation != null;
 
     public ReplacePage()
@@ -344,29 +345,19 @@ public sealed partial class ReplacePage : Page
         if (IsBusy) return;
         BtnCancelTask.Visibility = Visibility.Visible;
         BtnCancelTask.IsEnabled = true;
-        TaskProgressBar.IsIndeterminate = true;
-        TaskProgressBar.Value = 0;
-        TaskProgressBar.Visibility = Visibility.Visible;
         string lastStage = "";
-        bool active = true;
-        using var progress = new FontOperationProgress(UpdateProgress);
-        _operation = progress;
 
         void UpdateProgress(OperationProgress p)
         {
-            if (!active || _operation == null || _operation.Token.IsCancellationRequested) return;
-            if (_operation.HasStartedWriting) BtnCancelTask.Visibility = Visibility.Collapsed;
-            TaskProgressBar.IsIndeterminate = p.Percent <= 0;
-            TaskProgressBar.Value = Math.Clamp(p.Percent, TaskProgressBar.Value, 100);
-            StatusBanner.Title = TaskProgressBar.IsIndeterminate ? p.Stage : $"{p.Stage} · {TaskProgressBar.Value:0}%";
-            StatusBanner.Message = p.Message;
+            if (_operation?.HasStartedWriting == true) BtnCancelTask.Visibility = Visibility.Collapsed;
             if (lastStage != p.Stage || p.Stage is not ("下载字体" or "备份字体")) AppendLog(p.Message);
             lastStage = p.Stage;
         }
         try
         {
-            await StatusBanner.RunAsync(PageScroll, action, async () =>
+            await StatusBanner.RunWithProgressAsync(PageScroll, TaskProgressBar, action, async progress =>
             {
+                _operation = progress;
                 try
                 {
                     await work(progress, progress.Token);
@@ -386,16 +377,13 @@ public sealed partial class ReplacePage : Page
                     StatusBanner.ShowStatus(InfoBarSeverity.Error, "替换未完成",
                         $"部分更改可能已写入。请先到“验证与高级工具”重新核验。\n{ex.Message}");
                 }
-            });
+            }, UpdateProgress);
             AppendLog($"{StatusBanner.Title} {StatusBanner.Message}".TrimEnd());
         }
         finally
         {
-            active = false;
             _operation = null;
             BtnCancelTask.Visibility = Visibility.Collapsed;
-            TaskProgressBar.Visibility = Visibility.Collapsed;
-            TaskProgressBar.IsIndeterminate = false;
         }
     }
 
@@ -403,6 +391,11 @@ public sealed partial class ReplacePage : Page
     {
         _logLines.Enqueue($"[{DateTime.Now:HH:mm:ss}] {line}");
         while (_logLines.Count > 120) _logLines.Dequeue();
-        LogBox.Text = string.Join("\r\n", _logLines);
+        if (_logRefreshQueued) return;
+        _logRefreshQueued = DispatcherQueue.TryEnqueue(() =>
+        {
+            _logRefreshQueued = false;
+            LogBox.Text = string.Join("\r\n", _logLines.Reverse());
+        });
     }
 }

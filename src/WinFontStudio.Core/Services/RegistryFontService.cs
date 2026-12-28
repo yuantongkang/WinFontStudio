@@ -215,7 +215,7 @@ public sealed class RegistryFontService
             throw new InvalidOperationException("有字体文件等待重启。请先重启电脑，在“验证与高级工具”里重新核验。");
     }
 
-    internal static (int ExitCode, string Output) RunNative(string exe, IEnumerable<string> args)
+    internal static (int ExitCode, string Output) RunNative(string exe, IEnumerable<string> args, TimeSpan? timeout = null)
     {
         var psi = new ProcessStartInfo
         {
@@ -228,9 +228,20 @@ public sealed class RegistryFontService
         foreach (string a in args) psi.ArgumentList.Add(a);
 
         using var proc = Process.Start(psi) ?? throw new InvalidOperationException($"无法启动 {exe}");
+        var output = proc.StandardOutput.ReadToEndAsync();
         var error = proc.StandardError.ReadToEndAsync();
-        string stdout = proc.StandardOutput.ReadToEnd();
-        proc.WaitForExit();
-        return (proc.ExitCode, (stdout + "\n" + error.GetAwaiter().GetResult()).Trim());
+        var limit = timeout ?? TimeSpan.FromSeconds(30);
+        try
+        {
+            Task.WhenAll(proc.WaitForExitAsync(), output, error).WaitAsync(limit).GetAwaiter().GetResult();
+        }
+        catch (TimeoutException ex)
+        {
+            try { proc.Kill(); }
+            catch (InvalidOperationException) { /* 进程已退出。 */ }
+            proc.WaitForExit(2000);
+            throw new TimeoutException($"{exe} 在 {limit.TotalSeconds:0.##} 秒内未返回结果。", ex);
+        }
+        return (proc.ExitCode, (output.Result + "\n" + error.Result).Trim());
     }
 }

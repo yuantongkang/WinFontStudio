@@ -97,7 +97,9 @@ public sealed partial class VerifySettingsPage : Page
     private void ShowReportStatus(SystemVerifyReport report, bool notify)
     {
         if (report.OperationIncomplete)
-            ToolBanner.ShowStatus(InfoBarSeverity.Warning, "上次操作可能中断", "请检查待重启的文件和备份。");
+            ToolBanner.ShowStatus(InfoBarSeverity.Warning, "上次操作可能中断", report.PendingRenameCount > 0
+                ? $"有 {report.PendingRenameCount} 项等待重启。请先重启电脑，再点“重新核验”。"
+                : "请核对下方文件。需要撤销时，到“备份与还原”选择操作前的快照。");
         else if (report.PendingRenameCount > 0)
             ToolBanner.ShowStatus(InfoBarSeverity.Informational, $"{report.PendingRenameCount} 项等待重启", "重启电脑后再核验。");
         else if (report.MissingItalics.Count > 0 || report.UnregisteredItalics.Count > 0)

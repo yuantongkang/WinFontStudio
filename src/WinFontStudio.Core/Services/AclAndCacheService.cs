@@ -287,8 +287,15 @@ public sealed partial class AclAndCacheService
             stopped.Reverse();
             foreach (string service in stopped)
             {
-                var result = RegistryFontService.RunNative("sc.exe", ["start", service]);
-                if (result.ExitCode is not (0 or 1056)) warnings.Add($"{service} 启动失败（{result.ExitCode}）");
+                try
+                {
+                    var result = RegistryFontService.RunNative("sc.exe", ["start", service]);
+                    if (result.ExitCode is not (0 or 1056)) warnings.Add($"{service} 启动失败（{result.ExitCode}）");
+                }
+                catch (Exception ex) when (ex is TimeoutException or System.ComponentModel.Win32Exception or InvalidOperationException)
+                {
+                    warnings.Add($"{service} 启动失败，{ex.Message}");
+                }
             }
         }
         string? warning = warnings.Count > 0 ? string.Join("；", warnings) : null;
@@ -304,7 +311,9 @@ public sealed partial class AclAndCacheService
     public string GetFontCacheServiceStatus()
     {
         if (!OperatingSystem.IsWindows()) return "不适用";
-        var (_, output) = RegistryFontService.RunNative("sc.exe", new[] { "query", "FontCache" });
+        string output;
+        try { (_, output) = RegistryFontService.RunNative("sc.exe", ["query", "FontCache"], TimeSpan.FromSeconds(5)); }
+        catch (TimeoutException) { return "查询超时"; }
         if (output.Contains("RUNNING", StringComparison.OrdinalIgnoreCase)) return "运行中";
         if (output.Contains("STOPPED", StringComparison.OrdinalIgnoreCase)) return "已停止";
         return "未知";

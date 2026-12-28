@@ -103,31 +103,13 @@ public sealed partial class BackupPage : Page
 
     private async Task RunBackupAsync(string action, Func<IProgress<OperationProgress>, Task> work)
     {
-        await BackupBanner.RunAsync(PageScroll, action, async () =>
+        await BackupBanner.RunWithProgressAsync(PageScroll, BackupProgressBar, action, async progress =>
         {
-            bool active = true;
-            BackupProgressBar.Visibility = Visibility.Visible;
-            BackupProgressBar.IsIndeterminate = true;
-            BackupProgressBar.Value = 0;
-            using var progress = new FontOperationProgress(p =>
-            {
-                if (!active) return;
-                BackupProgressBar.IsIndeterminate = false;
-                BackupProgressBar.Value = p.Percent;
-                BackupBanner.Title = p.Stage;
-                BackupBanner.Message = p.Message;
-            });
             try { await work(progress); }
             catch (Exception ex) when (progress.HasStartedWriting)
             {
                 BackupBanner.ShowStatus(InfoBarSeverity.Error, "还原未完成",
                     $"部分更改可能已写入。请先到“验证与高级工具”重新核验。\n{ex.Message}");
-            }
-            finally
-            {
-                active = false;
-                BackupProgressBar.Visibility = Visibility.Collapsed;
-                BackupProgressBar.IsIndeterminate = false;
             }
         });
     }

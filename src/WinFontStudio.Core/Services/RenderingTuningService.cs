@@ -41,17 +41,30 @@ public sealed class RenderingTuningService
     {
         if (!OperatingSystem.IsWindows()) return;
 
-        uint flags = WindowsInterop.SPIF_UPDATEINIFILE | WindowsInterop.SPIF_SENDCHANGE;
+        bool changed = false;
         void Set(uint action, uint param, int value)
         {
-            if (!WindowsInterop.SystemParametersInfoW(action, param, new IntPtr(value), flags))
+            if (!WindowsInterop.SystemParametersInfoW(action, param, new IntPtr(value), WindowsInterop.SPIF_UPDATEINIFILE))
                 throw new InvalidOperationException($"写入渲染参数 0x{action:X} 失败 (Win32={System.Runtime.InteropServices.Marshal.GetLastWin32Error()})。");
+            changed = true;
         }
-        Set(WindowsInterop.SPI_SETFONTSMOOTHING, settings.FontSmoothingEnabled ? 1u : 0u, 0);
-        Set(WindowsInterop.SPI_SETFONTSMOOTHINGTYPE, 0, Math.Clamp(settings.FontSmoothingType, 1, 2));
-        Set(WindowsInterop.SPI_SETFONTSMOOTHINGORIENTATION, 0, Math.Clamp(settings.FontSmoothingOrientation, 0, 1));
-        Set(WindowsInterop.SPI_SETFONTSMOOTHINGCONTRAST, 0, Math.Clamp(settings.FontSmoothingGamma, 1000, 2200));
+        try
+        {
+            Set(WindowsInterop.SPI_SETFONTSMOOTHING, settings.FontSmoothingEnabled ? 1u : 0u, 0);
+            Set(WindowsInterop.SPI_SETFONTSMOOTHINGTYPE, 0, Math.Clamp(settings.FontSmoothingType, 1, 2));
+            Set(WindowsInterop.SPI_SETFONTSMOOTHINGORIENTATION, 0, Math.Clamp(settings.FontSmoothingOrientation, 0, 1));
+            Set(WindowsInterop.SPI_SETFONTSMOOTHINGCONTRAST, 0, Math.Clamp(settings.FontSmoothingGamma, 1000, 2200));
+            ApplyDisplaySettings(settings);
+        }
+        finally
+        {
+            if (changed) WindowsInterop.BroadcastSettingsChanged();
+        }
+    }
 
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static void ApplyDisplaySettings(RenderingSettingsSnapshot settings)
+    {
         using var graphics = Registry.CurrentUser.CreateSubKey(@"SOFTWARE\Microsoft\Avalon.Graphics")
             ?? throw new InvalidOperationException("无法打开当前用户的字体渲染设置。");
         foreach (string display in DisplayKeys(graphics.GetSubKeyNames()))
@@ -62,8 +75,6 @@ public sealed class RenderingTuningService
             key.SetValue("GammaLevel", Math.Clamp(settings.FontSmoothingGamma, 1000, 2200), RegistryValueKind.DWord);
             key.SetValue("PixelStructure", Math.Clamp(settings.FontSmoothingOrientation, 0, 1) == 1 ? 1 : 2, RegistryValueKind.DWord);
         }
-
-        WindowsInterop.BroadcastSettingsChanged();
     }
 
     internal static IEnumerable<string> DisplayKeys(IEnumerable<string> names) => names

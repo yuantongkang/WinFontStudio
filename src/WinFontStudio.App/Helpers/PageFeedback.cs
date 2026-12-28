@@ -1,4 +1,8 @@
+using System.Diagnostics;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using WinFontStudio.Core.Models;
 
 namespace WinFontStudio.App.Helpers;
 
@@ -53,6 +57,67 @@ internal static class PageFeedback
             controls.IsEnabled = true;
             App.MainWindowInstance?.SetOperationBusy(false);
         }
+    }
+
+    public static Task RunWithProgressAsync(this InfoBar bar, Control controls, ProgressBar meter, string action,
+        Func<FontOperationProgress, Task> work, Action<OperationProgress>? onUpdate = null)
+    {
+        return bar.RunAsync(controls, action, async () =>
+        {
+            var elapsed = Stopwatch.StartNew();
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            var window = App.MainWindowInstance?.AppWindow;
+            string stage = bar.Title;
+            bool closeRequested = false;
+            meter.Value = 0;
+            meter.IsIndeterminate = true;
+            meter.Visibility = Visibility.Visible;
+            using var progress = new FontOperationProgress();
+
+            void ShowTime()
+            {
+                if (bar.IsClosable || progress.Token.IsCancellationRequested) return;
+                string time = elapsed.Elapsed.TotalSeconds < 3 ? "" : $" · 已用 {(int)elapsed.Elapsed.TotalSeconds} 秒";
+                string hint = closeRequested ? " · 写入完成后可关闭" : progress.HasStartedWriting ? " · 请勿关闭" : "";
+                bar.Title = stage + time + hint;
+            }
+
+            void Update(object? sender, OperationProgress value)
+            {
+                if (bar.IsClosable || progress.Token.IsCancellationRequested) return;
+                meter.Value = Math.Clamp(value.Percent, meter.Value, 100);
+                meter.IsIndeterminate = meter.Value == 0;
+                stage = meter.IsIndeterminate ? value.Stage : $"{value.Stage} · {meter.Value:0}%";
+                bar.Message = value.Message;
+                ShowTime();
+                onUpdate?.Invoke(value);
+            }
+
+            void OnClosing(AppWindow sender, AppWindowClosingEventArgs args)
+            {
+                // Claim cancellation before the worker can switch from staging to writing.
+                if (progress.TryCancel() || !progress.HasStartedWriting) return;
+                args.Cancel = true;
+                closeRequested = true;
+                ShowTime();
+            }
+
+            void OnTick(object? sender, object args) => ShowTime();
+            progress.ProgressChanged += Update;
+            timer.Tick += OnTick;
+            if (window != null) window.Closing += OnClosing;
+            timer.Start();
+            try { await work(progress); }
+            finally
+            {
+                progress.ProgressChanged -= Update;
+                timer.Stop();
+                timer.Tick -= OnTick;
+                if (window != null) window.Closing -= OnClosing;
+                meter.Visibility = Visibility.Collapsed;
+                meter.IsIndeterminate = false;
+            }
+        });
     }
 
     public static async Task ConfirmRestartAsync(this InfoBar bar, Control controls, Action restart, string? recoveryInstructions = null)

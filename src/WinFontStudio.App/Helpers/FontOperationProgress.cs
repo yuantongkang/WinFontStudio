@@ -3,7 +3,7 @@ using WinFontStudio.Core.Models;
 namespace WinFontStudio.App.Helpers;
 
 // Progress<T> queues UI callbacks. Decide whether cancellation won before the worker writes to Windows.
-internal sealed class FontOperationProgress(Action<OperationProgress> update) : Progress<OperationProgress>(update), IDisposable
+internal sealed class FontOperationProgress : Progress<OperationProgress>, IDisposable
 {
     private const int Running = 0, Cancelling = 1, Writing = 2;
     private readonly CancellationTokenSource _source = new();

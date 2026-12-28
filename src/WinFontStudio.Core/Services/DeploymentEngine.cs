@@ -96,12 +96,14 @@ public sealed class DeploymentEngine
         snapshot.Status = "deploying";
         var receipt = FontOperation.ForDeployment(snapshot);
         ct.ThrowIfCancellationRequested();
-        progress?.Report(new(77, "更新注册表", "正在写入系统设置，无法取消。") { CanCancel = false });
+        progress?.Report(new(76, "保存替换记录", "正在保存本次替换的文件清单。") { CanCancel = false });
         await _backup.SaveManifestAsync(snapshot);
         await receipt.SaveAsync(root, CancellationToken.None);
-        int updated = ApplySettings(package, snapshot, settings);
+        progress?.Report(new(77, "更新注册表", "正在更新 Windows 字体映射。") { CanCancel = false });
+        int updated = ApplySettings(package, snapshot, settings, progress);
         var (queued, hot) = DeployFiles(plan, settings, package.OutputDirectory, holding, work, progress);
 
+        progress?.Report(new(94, "保存替换结果", "正在记录已处理的字体文件。") { CanCancel = false });
         snapshot.Status = queued > 0 ? "prepared-pending-reboot" : "active";
         await _backup.SaveManifestAsync(snapshot);
         await receipt.CompleteAsync(root);
@@ -137,7 +139,8 @@ public sealed class DeploymentEngine
         });
     }
 
-    private int ApplySettings(GeneratedPackageResult package, BackupManifest snapshot, ReplacementOptions options)
+    private int ApplySettings(GeneratedPackageResult package, BackupManifest snapshot, ReplacementOptions options,
+        IProgress<OperationProgress>? progress)
     {
         snapshot.RemovedRegistryValues = _registry.ApplyFontsRegistryChanges(package.RegistryValuesToRemove,
             package.FilesToRemove, package.RegistryValuesToAdd);
@@ -146,6 +149,7 @@ public sealed class DeploymentEngine
         if (options.UpdateFontSubstitutes) _registry.UpdateFontSubstitutes(family);
         if (options.SyncWindowMetrics)
         {
+            progress?.Report(new(78, "同步界面字体", $"正在将 6 项界面字体设为 {family}，9 pt 常规。") { CanCancel = false });
             try { _metrics.ApplyUniformFont(family, sizePt: 9, weight: 400); }
             catch (Exception ex) { snapshot.Note = $"界面字体同步失败：{ex.Message}"; }
         }
@@ -160,7 +164,8 @@ public sealed class DeploymentEngine
         bool restartExplorer = false;
         void Move(string name, string source, string destination)
         {
-            progress?.Report(new(78 + 15.0 * (queued + hot) / total, "处理字体文件", name) { CanCancel = false });
+            int done = queued + hot;
+            progress?.Report(new(79 + 14.0 * done / total, "处理字体文件", $"{name}（{done + 1}/{total}）") { CanCancel = false });
             string live = Path.Combine(AclAndCacheService.WindowsFontsDir, name);
             if (File.Exists(live)) _acl.PrepareFileForReplacement(live);
             if (immediate)

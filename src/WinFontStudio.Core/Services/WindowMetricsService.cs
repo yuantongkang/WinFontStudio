@@ -6,7 +6,7 @@ namespace WinFontStudio.Core.Services;
 /// <summary>
 /// noMeiryoUI / DesktopOK-inspired WindowMetrics font manager.
 /// Reads and updates all 6 Windows non-client / icon LOGFONT entries via SystemParametersInfoW
-/// with immediate WM_SETTINGCHANGE broadcast and one-click Windows 11 defaults restore.
+/// with a single notification after both writes and one-click Windows 11 defaults restore.
 /// </summary>
 public sealed class WindowMetricsService
 {
@@ -81,7 +81,8 @@ public sealed class WindowMetricsService
         if (byKey.TryGetValue("SmCaptionFont", out var smCap)) ncm.lfSmCaptionFont = PatchLogFont(ncm.lfSmCaptionFont, smCap, dpi);
         if (byKey.TryGetValue("StatusFont", out var status)) ncm.lfStatusFont = PatchLogFont(ncm.lfStatusFont, status, dpi);
 
-        uint flags = WindowsInterop.SPIF_UPDATEINIFILE | WindowsInterop.SPIF_SENDCHANGE;
+        // SPIF_SENDCHANGE waits for desktop windows on every write, including rollback.
+        const uint flags = WindowsInterop.SPIF_UPDATEINIFILE;
         if (changeWindows && !WindowsInterop.SystemParametersInfoW(WindowsInterop.SPI_SETNONCLIENTMETRICS, (uint)ncm.cbSize, ref ncm, flags))
             throw new InvalidOperationException($"写入 NONCLIENTMETRICS 失败 (Win32={Marshal.GetLastWin32Error()})。");
 
@@ -97,7 +98,10 @@ public sealed class WindowMetricsService
                 int error = Marshal.GetLastWin32Error();
                 if (changeWindows && !WindowsInterop.SystemParametersInfoW(WindowsInterop.SPI_SETNONCLIENTMETRICS,
                         (uint)original.cbSize, ref original, flags))
+                {
+                    WindowsInterop.BroadcastSettingsChanged();
                     throw new InvalidOperationException($"桌面图标字体写入失败 (Win32={error})，窗口字体回滚也未完成，请重新读取设置。");
+                }
                 throw new InvalidOperationException($"写入桌面图标字体失败 (Win32={error})。");
             }
         }

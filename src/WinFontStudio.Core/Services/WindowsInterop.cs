@@ -94,6 +94,10 @@ public static class WindowsInterop
         IntPtr hWnd, uint msg, UIntPtr wParam, string? lParam,
         uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);
 
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SendNotifyMessageW(IntPtr hWnd, uint msg, UIntPtr wParam, IntPtr lParam);
+
     [DllImport("user32.dll")]
     public static extern uint GetDpiForSystem();
 
@@ -114,7 +118,8 @@ public static class WindowsInterop
     public static void BroadcastSettingsChanged()
     {
         if (!OperatingSystem.IsWindows()) return;
-        SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, UIntPtr.Zero, "WindowMetrics", SMTO_ABORTIFHUNG, 1500, out _);
-        SendMessageTimeoutW(HWND_BROADCAST, WM_FONTCHANGE, UIntPtr.Zero, null, SMTO_ABORTIFHUNG, 1500, out _);
+        // Asynchronous broadcasts must not carry a pointer to a temporary string.
+        SendNotifyMessageW(HWND_BROADCAST, WM_SETTINGCHANGE, UIntPtr.Zero, IntPtr.Zero);
+        SendNotifyMessageW(HWND_BROADCAST, WM_FONTCHANGE, UIntPtr.Zero, IntPtr.Zero);
     }
 }
