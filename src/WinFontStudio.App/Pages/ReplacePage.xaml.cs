@@ -102,9 +102,10 @@ public sealed partial class ReplacePage : Page
         LoadedFontMeta.Text = font.FormatSummary;
         if (!font.Coverage.SupportsSimplifiedChinese) LoadedFontMeta.Text += " · 简体样字有缺字";
         if (!font.Coverage.SupportsTraditionalChinese) LoadedFontMeta.Text += " · 繁体样字有缺字";
-        LoadedWeightsBadge.Text = AppState.Current.AdditionalWeights.Count > 0
-            ? $"{AppState.Current.AdditionalWeights.Count + 1} 个字重"
-            : (font.IsVariableFont ? "可变字体" : "单字重");
+        int additional = AppState.Current.AdditionalWeights.Count;
+        LoadedWeightsBadge.Text = font.IsVariableFont
+            ? (additional > 0 ? $"可变字体 + {additional} 个静态字重" : "可变字体")
+            : (additional > 0 ? $"{additional + 1} 个字重" : "单字重");
 
         try
         {
@@ -274,7 +275,7 @@ public sealed partial class ReplacePage : Page
             Title = $"使用“{primary.FamilyName}”替换系统字体？",
             Content = $"{AppState.Current.DescribeSelection()}。另安装 {primary.FamilyName}。\n" +
                       "只覆盖两款字体共有的字符。新字体缺的字沿用原字形。\n" +
-                      (plan.Options.SyncWindowMetrics ? "标题栏、菜单等 6 项将统一改为 9 pt 常规。\n" : "") +
+                      (plan.Options.SyncWindowMetrics ? "标题栏、菜单等 6 项将统一改为 9 pt 常规。\n" : "保留标题栏、菜单等 6 项的字号和字重。\n") +
                       $"\n先备份字体和注册表。{timing}写入系统设置后无法取消。",
             PrimaryButtonText = "备份并替换",
             CloseButtonText = "取消",

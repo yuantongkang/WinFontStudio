@@ -22,7 +22,7 @@ public sealed class ReplacementOptions
     public bool CleanNativeItalics { get; set; }
     public bool UpdateFontLink { get; set; } = true;
     public bool UpdateFontSubstitutes { get; set; } = true;
-    public bool SyncWindowMetrics { get; set; } = true;
+    public bool SyncWindowMetrics { get; set; }
     public bool ClearFontCache { get; set; } = true;
     public bool PreferFontToolsInstancer { get; set; } = true;
     public bool KillExplorerOnHotSwap { get; set; } = false;

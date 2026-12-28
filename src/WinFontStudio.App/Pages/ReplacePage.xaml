@@ -159,7 +159,7 @@
                             <CheckBox x:Name="ChkFontLink" Grid.Row="1" Grid.Column="0" Content="缺字时优先使用新字体（FontLink）" IsChecked="True" Click="OptionCheck_Changed" />
                             <CheckBox x:Name="ChkFontSubstitutes" Grid.Row="1" Grid.Column="1" Content="更换旧版对话框字体（MS Shell Dlg）" IsChecked="True" Click="OptionCheck_Changed" />
 
-                            <CheckBox x:Name="ChkWindowMetrics" Grid.Row="2" Grid.Column="0" Content="6 项界面字体统一改为 9 pt 常规" IsChecked="True" Click="OptionCheck_Changed" />
+                            <CheckBox x:Name="ChkWindowMetrics" Grid.Row="2" Grid.Column="0" Content="6 项界面字体统一改为 9 pt 常规" Click="OptionCheck_Changed" />
                             <CheckBox x:Name="ChkClearCache" Grid.Row="2" Grid.Column="1" Content="清理字体缓存" IsChecked="True" Click="OptionCheck_Changed" />
                         </Grid>
 

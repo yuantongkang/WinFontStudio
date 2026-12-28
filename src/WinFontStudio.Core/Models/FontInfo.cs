@@ -37,6 +37,39 @@ public sealed class SourceFontInfo
     public IReadOnlyList<VariableAxisInfo> Axes { get; init; } = Array.Empty<VariableAxisInfo>();
     public FontCoverageInfo Coverage { get; init; } = new(0, 0, 0, 0, 0, false, false, false);
 
+    // Some fonts use a separate legacy family for each weight. Only strip a suffix
+    // when the font's own weight agrees, and keep language and width qualifiers.
+    private static readonly Dictionary<int, string[]> WeightSuffixes = new()
+    {
+        [100] = [" Thin"],
+        [200] = [" Extra Light", " ExtraLight", " Ultra Light", " UltraLight"],
+        [300] = [" Light"],
+        [350] = [" Semi Light", " SemiLight"],
+        [400] = [" Regular", " Normal"],
+        [500] = [" Medium"],
+        [600] = [" Semi Bold", " SemiBold", " Demi Bold", " DemiBold"],
+        [700] = [" Bold"],
+        [800] = [" Extra Bold", " ExtraBold", " Ultra Bold", " UltraBold"],
+        [900] = [" Black", " Heavy"]
+    };
+
+    private string WeightFamily
+    {
+        get
+        {
+            string family = FamilyName.Trim();
+            if (!WeightSuffixes.TryGetValue(WeightClass, out var suffixes)) return family;
+            foreach (string suffix in suffixes)
+                if (family.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                    return family[..^suffix.Length].TrimEnd();
+            return family;
+        }
+    }
+
+    internal bool MatchesFamily(SourceFontInfo other) =>
+        FamilyName.Equals(other.FamilyName, StringComparison.OrdinalIgnoreCase) ||
+        WeightFamily.Equals(other.WeightFamily, StringComparison.OrdinalIgnoreCase);
+
     public string FormatSummary
     {
         get

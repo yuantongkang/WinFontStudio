@@ -238,10 +238,10 @@ public sealed class FontDownloadService
             throw new InvalidDataException("未找到可读取的字体文件。");
         }
 
-        // Choose best primary: prefer Variable Font with Chinese coverage, otherwise Regular (weight ~400)
+        // A slanted face can be used on its own, but should not win over an upright face in a bundle.
         var primary = inspected
-            .OrderByDescending(f => f.Coverage.SupportsSimplifiedChinese)
-            .ThenBy(f => f.IsItalic)
+            .OrderBy(f => f.IsItalic)
+            .ThenByDescending(f => f.Coverage.SupportsSimplifiedChinese)
             .ThenByDescending(f => f.IsVariableFont)
             .ThenBy(f => Math.Abs(f.WeightClass - 400))
             .ThenByDescending(f => f.Coverage.TotalCodepoints)
@@ -251,12 +251,13 @@ public sealed class FontDownloadService
         var additional = inspected
             .Where(f => !string.Equals(f.FilePath, primary.FilePath, StringComparison.OrdinalIgnoreCase)
                         && (primary.IsVariableFont || f.WeightClass != primary.WeightClass)
-                        && string.Equals(f.FamilyName, primary.FamilyName, StringComparison.OrdinalIgnoreCase)
+                        && primary.MatchesFamily(f)
                         && (!primary.Coverage.SupportsSimplifiedChinese || f.Coverage.SupportsSimplifiedChinese)
                         && !f.IsVariableFont
                         && !f.IsItalic)
             .GroupBy(f => f.WeightClass)
-            .Select(g => g.OrderByDescending(x => x.Coverage.TotalCodepoints).First())
+            .Select(g => g.OrderByDescending(x => x.FamilyName.Equals(primary.FamilyName, StringComparison.OrdinalIgnoreCase))
+                .ThenByDescending(x => x.Coverage.TotalCodepoints).First())
             .OrderBy(f => f.WeightClass)
             .ToList();
 

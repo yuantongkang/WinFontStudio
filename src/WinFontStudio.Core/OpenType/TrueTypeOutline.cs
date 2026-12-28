@@ -182,7 +182,7 @@ internal sealed class TrueTypeOutline
         }
     }
 
-    public ReadOnlySpan<byte> Encode(double scaleX, double scaleY, double shift)
+    public ReadOnlySpan<byte> Encode(double scaleX, double scaleY, double shift, double shiftY = 0)
     {
         if (count == 0) return [];
         MaxPoints = Math.Max(MaxPoints, count);
@@ -200,7 +200,7 @@ internal sealed class TrueTypeOutline
             int previous = 0, minimum = short.MaxValue, maximum = short.MinValue;
             for (int index = 0; index < count; index++)
             {
-                double value = axis == 0 ? points[index].X * scaleX + shift : points[index].Y * scaleY;
+                double value = axis == 0 ? points[index].X * scaleX + shift : points[index].Y * scaleY + shiftY;
                 int coordinate = checked((short)Math.Round(value));
                 minimum = Math.Min(minimum, coordinate);
                 maximum = Math.Max(maximum, coordinate);

@@ -30,12 +30,13 @@ public static class FontInspector
         string copyright = NameTableEditor.GetBestName(names, 0) ?? string.Empty;
 
         int weightClass = 400;
-        bool isItalic = false;
+        bool isItalic = subfamily.Split(' ', '-').Any(word =>
+            word.Equals("Italic", StringComparison.OrdinalIgnoreCase) || word.Equals("Oblique", StringComparison.OrdinalIgnoreCase));
         if (font.Tables.TryGetValue("OS/2", out var os2) && os2.Length >= 64)
         {
             weightClass = BigEndianIO.ReadUInt16(os2, 4);
             ushort fsSelection = BigEndianIO.ReadUInt16(os2, 62);
-            isItalic = (fsSelection & 0x01) != 0;
+            isItalic |= (fsSelection & 0x0201) != 0; // ITALIC or OBLIQUE
         }
 
         int upm = 1000;

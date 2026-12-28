@@ -49,7 +49,7 @@ Replacing system fonts changes Windows files and registry entries. Save a backup
 
 1. 在「替换系统字体」点「下载并加载」，或拖入字体文件、ZIP 或文件夹。支持 TTF、OTF 和 TTC。加载后就能看样字。
 2. 先选预设，再打开「系统字体清单」。取消勾选可保留原字体，点「指定字体」可单独设置这一行。
-3. 回到「替换系统字体」。想保留原有字号，可取消勾选「6 项界面字体统一改为 9 pt 常规」。
+3. 回到「替换系统字体」。默认保留标题栏、菜单等 6 项的字号和字重。想统一字号时，勾选「6 项界面字体统一改为 9 pt 常规」。
 4. 点「备份并替换」。开始写入系统设置后无法取消。按提示保存工作并重启。若只想生成文件，改点「仅导出替换包」。
 
 **两种预设都可能影响文档排版。** 它们都选中宋体、黑体和等线。默认的全量替换还包括 Arial、Calibri 等西文字体。宋体和新宋体共用 `simsun.ttc`，取消勾选这一项就能同时保留两款字体。
@@ -148,7 +148,7 @@ irm https://raw.githubusercontent.com/yuantongkang/WinFontStudio/main/scripts/in
 
 ## Code signing policy
 
-正式版由 [GitHub Actions](https://github.com/yuantongkang/WinFontStudio/actions/workflows/build.yml) 从版本标签构建。v0.1.12 未签名。
+正式版由 [GitHub Actions](https://github.com/yuantongkang/WinFontStudio/actions/workflows/build.yml) 从版本标签构建。v0.1.13 未签名。
 
 The signing workflow is configured for [SignPath.io](https://about.signpath.io) and the [SignPath Foundation](https://signpath.org). When enabled, signing requires manual approval.
 

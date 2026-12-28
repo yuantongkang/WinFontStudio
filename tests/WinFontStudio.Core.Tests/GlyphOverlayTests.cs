@@ -98,6 +98,91 @@ public sealed class GlyphOverlayTests : IDisposable
     }
 
     [Fact]
+    public void IdeographsUseOneScaleAndBaselineWithoutResizingLatinOrStretchingSymbols()
+    {
+        var codes = "A─●中文系统设置文件管理显示网络字体大小菜单".Distinct().Order().ToArray();
+        var original = Face("Original", 1000, codes.Select(c => ((int)c, Triangle(800))).ToArray());
+        WriteUInt16(original.Tables["OS/2"], 74, 850);
+        WriteUInt16(original.Tables["OS/2"], 76, 100);
+        var donor = Face("New", 1000, codes.Select(c => ((int)c, Triangle(c switch
+        {
+            '●' => 420, '─' => 750, '大' => 570, '小' => 980, _ => (ushort)760
+        }))).ToArray());
+        var merged = new TrueTypeFace(GlyphOverlay.Apply(original, new TrueTypeFace(donor), default));
+        int Top(char c) => ReadInt16(merged.Glyph(merged.Characters[c]), 8);
+        Assert.Equal(800, Top('设'));
+        Assert.Equal(600, Top('大'));
+        Assert.Equal(850, Top('小'));
+        Assert.Equal(-100, ReadInt16(merged.Glyph(merged.Characters['小']), 4));
+        Assert.Equal(760, Top('A'));
+        Assert.Equal(800, Top('●'));
+        Assert.Equal(800, Top('─'));
+        Assert.Equal(1000, merged.Advance(merged.Characters['中']));
+    }
+
+    [Fact]
+    public async Task FolderWeightsReachTheMatchingSystemFacesEvenWithSeparateLegacyFamilyNames()
+    {
+        void Save(string name, string family, ushort weight, ushort size, bool oblique = false)
+        {
+            var face = Face(family, 1000, ('A', Triangle(size)));
+            WriteUInt16(face.Tables["OS/2"], 4, weight);
+            if (oblique) WriteUInt16(face.Tables["OS/2"], 62, 0x200);
+            face.SaveToFile(Path.Combine(root.FullName, name));
+        }
+        Save("normal.ttf", "Example SC", 400, 400);
+        Save("light.ttf", "Example SC Light", 300, 300);
+        Save("bold.ttf", "Example SC Bold", 700, 700);
+        Save("oblique.ttf", "Example SC", 600, 550, oblique: true);
+        Save("medium.ttf", "Example TC Medium", 500, 500);
+        Save("unrelated.ttf", "Example SC Black", 600, 600);
+        var bundle = FontDownloadService.LoadFromDirectory(root.FullName);
+        Assert.Equal("Example SC", bundle.PrimaryFont.FamilyName);
+        Assert.Equal([300, 700], bundle.AdditionalWeights.Select(w => w.WeightClass));
+        var targets = SystemFontCatalog.CreateDefaultCatalog().Where(t => t.FileName is "segoeuil.ttf" or "segoeuib.ttf").ToArray();
+        foreach (var target in targets) Save(target.FileName, target.Faces[0].FamilyEn, 400, 100);
+        var package = await new FontPackageGenerator(root.FullName).GeneratePackageAsync(bundle.PrimaryFont,
+            bundle.AdditionalWeights, targets, new() { OutputDataRoot = root.FullName }, Path.Combine(root.FullName, "out"));
+        foreach (var target in targets)
+        {
+            var merged = new TrueTypeFace(SfntFont.LoadFromFile(Path.Combine(package.OutputDirectory, target.FileName)));
+            Assert.Equal(target.Faces[0].TargetWeight, ReadInt16(merged.Glyph(1), 6));
+        }
+    }
+
+    [Fact]
+    public async Task MixedBundleUsesTheVariableDefaultForRegularAndTheStaticBoldForBold()
+    {
+        var variable = Face("Example", 1000, ('A', Triangle(410)));
+        var axes = variable.Tables["fvar"] = new byte[36];
+        WriteUInt32(axes, 0, 0x10000);
+        WriteUInt16(axes, 4, 16);
+        WriteUInt16(axes, 8, 1);
+        WriteUInt16(axes, 10, 20);
+        WriteTag(axes, 16, "wght");
+        WriteUInt32(axes, 20, 100 << 16);
+        WriteUInt32(axes, 24, 400 << 16);
+        WriteUInt32(axes, 28, 700 << 16);
+        variable.SaveToFile(Path.Combine(root.FullName, "variable.ttf"));
+        var bold = Face("Example Bold", 1000, ('A', Triangle(710)));
+        WriteUInt16(bold.Tables["OS/2"], 4, 700);
+        bold.SaveToFile(Path.Combine(root.FullName, "bold.ttf"));
+        var bundle = FontDownloadService.LoadFromDirectory(root.FullName);
+        Assert.True(bundle.PrimaryFont.IsVariableFont);
+        var targets = SystemFontCatalog.CreateDefaultCatalog().Where(t => t.FileName is "segoeui.ttf" or "segoeuib.ttf").ToArray();
+        foreach (var target in targets)
+            Face("Segoe UI", 1000, ('A', Triangle(100))).SaveToFile(Path.Combine(root.FullName, target.FileName));
+        var package = await new FontPackageGenerator(root.FullName).GeneratePackageAsync(bundle.PrimaryFont,
+            bundle.AdditionalWeights, targets, new() { OutputDataRoot = root.FullName }, Path.Combine(root.FullName, "out"));
+        Assert.False(package.UsedFontToolsStaticInstancer);
+        foreach (var target in targets)
+        {
+            var face = new TrueTypeFace(SfntFont.LoadFromFile(Path.Combine(package.OutputDirectory, target.FileName)));
+            Assert.Equal(target.Faces[0].IsBold ? 710 : 410, ReadInt16(face.Glyph(1), 6));
+        }
+    }
+
+    [Fact]
     public async Task CollectionPreservesOrderAndExtraFacesAndUsesTheFirstBackupOnEveryRun()
     {
         var target = SystemFontCatalog.CreateDefaultCatalog().Single(entry => entry.FileName == "msyh.ttc");

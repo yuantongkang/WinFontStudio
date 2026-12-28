@@ -87,14 +87,16 @@ public sealed class FontPackageGenerator
         {
             staticPool.Add(primarySource);
         }
-        staticPool.AddRange(additionalWeights.Where(w => !w.IsItalic && !w.IsVariableFont &&
-            string.Equals(w.FamilyName, primarySource.FamilyName, StringComparison.OrdinalIgnoreCase)));
+        staticPool.AddRange(additionalWeights.Where(w => !w.IsItalic && !w.IsVariableFont && primarySource.MatchesFamily(w)));
+        var defaultWeight = primarySource.Axes.FirstOrDefault(axis => axis.Tag == "wght")?.DefaultValue;
         var expected = staticPool.Append(primarySource).DistinctBy(s => Path.GetFullPath(s.FilePath))
             .ToDictionary(s => Path.GetFullPath(s.FilePath), s => s.Sha256);
 
         // Optional exact variable->static instancer via Python fontTools when no static weight pool exists
         string? pythonExe = null;
-        if (primarySource.IsVariableFont && options.PreferFontToolsInstancer && staticPool.Count == 0)
+        if (defaultWeight.HasValue && options.PreferFontToolsInstancer && staticPool.Count == 0 &&
+            activeBuildTargets.Any(t => t.CustomSourceFilePath == null &&
+                t.Action is TargetActionKind.ReplaceSingle or TargetActionKind.ReplaceTtc))
         {
             progress?.Report(new OperationProgress(4, "准备字体", "正在检测 fontTools…"));
             var probe = await _fontTools.ProbeAsync(ct);
@@ -150,6 +152,10 @@ public sealed class FontPackageGenerator
             if (staticPool.Count > 0)
             {
                 var best = staticPool.MinBy(f => Math.Abs(f.WeightClass - weight))!;
+                // A variable font packaged with just a Bold file still supplies its regular outlines.
+                if (!primarySource.IsItalic && defaultWeight is float normal &&
+                    Math.Abs(normal - weight) < Math.Abs(best.WeightClass - weight))
+                    best = primarySource;
                 var loaded = Source(best.FilePath);
                 weightFontCache[weight] = loaded;
                 return loaded;
@@ -176,7 +182,7 @@ public sealed class FontPackageGenerator
             return baseFont;
         }
 
-        if (primarySource.IsVariableFont && pythonExe != null && staticPool.Count == 0)
+        if (pythonExe != null)
         {
             var neededWeights = activeBuildTargets
                 .Where(t => string.IsNullOrWhiteSpace(t.CustomSourceFilePath))
