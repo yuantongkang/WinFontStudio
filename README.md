@@ -20,7 +20,7 @@
 
 ![霞鹜文楷替换微软雅黑后的字样，包含文件资源管理器、简繁中文、英文和数字](docs/wenkai-sample.png)
 
-换字体时，程序只替换两款字体共有的字形。遇到新字体没收录的生僻字，原字体里有的就留着。
+默认用你选的字体覆盖原字体里共有的字形，保留原字体名、字宽和行高。新字体没收录的字，仍用原来的字形。程序不会另外安装你选的字体，也不会更改 Windows 的字体映射，除非你手动勾选相关选项。
 
 ## 替换系统字体
 
@@ -41,6 +41,8 @@ Intel 和 AMD 电脑下载 **x64**，骁龙等 ARM 电脑下载 **ARM64**。双�
 3. 想让英文用另一款字体，可以在 Segoe UI 对应的行点「指定字体」，单独选一个文件。
 
 两个预设都会选中宋体、黑体和等线。默认的「全量替换」还包括 Arial、Calibri 等西文字体。系统图标和 Emoji 字体已锁定。
+
+替换和导出都会跳过本机和备份里都找不到原件的字体，并列出文件名。如果所有替换项都缺少原件，程序会停止，不会把新字体改名后当作原件使用。
 
 > [!IMPORTANT]
 > 替换会修改系统文件和注册表，使用这些字体的文档、打印件和 PDF 也可能变样。损坏的字体可能影响登录或启动。第一次替换前，建议到「备份与还原」点「建立备份」，校验通过后用「导出 ZIP」另存到其他磁盘。
@@ -111,7 +113,9 @@ WinFont Studio 保留原字体名。应用照常请求「微软雅黑」时，�
 
 点左下角「检查更新」，选择「GitHub 直连」或「加速下载」。加速下载依次尝试 `gh-proxy.com`、`ghproxy.net` 和 GitHub。下载中再次点击即可取消。
 
-校验通过后，带版本号的 EXE 会保存在 `%USERPROFILE%\Downloads`。退出旧版，双击新文件。要让已安装的字体用上新版字形处理方式，请重新选择字体，执行「备份并替换」。
+校验通过后，带版本号的 EXE 会保存在 `%USERPROFILE%\Downloads`。退出旧版，双击新文件。
+
+**用旧版替换过字体？** 更新程序不会撤销旧版写入的字体映射。如果想恢复原来的映射，先[还原到更改前的备份](#备份与还原)，按提示重启，再用新版默认选项执行「备份并替换」。
 
 <details>
 <summary>手动校验下载文件</summary>
@@ -147,7 +151,7 @@ irm https://raw.githubusercontent.com/yuantongkang/WinFontStudio/main/scripts/in
 
 WinFont Studio is a portable **Windows 11 system font changer** with a Chinese interface. Download the [x64 EXE](https://github.com/yuantongkang/WinFontStudio/releases/latest/download/WinFontStudio-win-x64.exe) for Intel or AMD, or the [ARM64 EXE](https://github.com/yuantongkang/WinFontStudio/releases/latest/download/WinFontStudio-win-arm64.exe) for Windows on Arm. Run it as administrator.
 
-Drag a font file, folder or ZIP into **替换系统字体** to preview it. Choose which fonts to keep in **系统字体清单**. Applying changes modifies system files and the registry. Save a backup in **备份与还原**, click **备份并替换** and restart when prompted. To undo a change, click **还原** next to the snapshot taken before it.
+Drag a font file, folder or ZIP into **替换系统字体** to preview it. Choose which fonts to keep in **系统字体清单**. By default, the app overlays shared glyphs onto the original fonts, preserving their names, spacing and missing-glyph coverage. It skips unavailable originals and does not install the selected font separately or change font mappings. Applying changes modifies system files and can modify the registry. Save a backup in **备份与还原**, click **备份并替换** and restart when prompted. To undo a change, click **还原** next to the snapshot taken before it.
 
 ## 开发与反馈
 
@@ -158,7 +162,9 @@ Drag a font file, folder or ZIP into **替换系统字体** to preview it. Choos
 
 程序优先读取本机备份中的原字体，按 Unicode 匹配共有字符，再根据常用汉字估算缩放比例和垂直位置，并保留原字体的名称、字宽和行高。框线和容易变形的几何符号沿用原字形。TTC 字体集里的各个字面按字体族分别处理。
 
-首次导出时，如果还没有备份，程序会读取本机系统字体。缺少原件的新增字体按目标名称生成。可变字体可以用本机的 fontTools 生成静态字重。可用字重不足时，多个粗细档位可能显示相同。
+没有备份时，程序会读取本机系统字体。对于 Segoe UI Variable，两个预设都只覆盖主文件 `SegUIVar.ttf`，不再默认添加 Text、Display 和 Small 三个独立文件。需要这些文件时，在「系统字体清单」里单独勾选。勾选 FontLink、MS Shell Dlg 或统一 6 项界面字体时，程序会另外安装所选字体，供这些设置使用。
+
+可变字体可以用本机的 fontTools 生成静态字重。可用字重不足时，多个粗细档位可能显示相同。
 
 替换前会校验生成的文件，备份相关字体和注册表。默认通过 `MoveFileExW` 在下次启动时移动文件。替换包中的 `WinRE-Apply.cmd` 可在恢复环境中安装字体。
 
@@ -185,7 +191,7 @@ Drag a font file, folder or ZIP into **替换系统字体** to preview it. Choos
 
 ## Code signing policy
 
-正式版由 [GitHub Actions](https://github.com/yuantongkang/WinFontStudio/actions/workflows/build.yml) 从版本标签构建。v0.1.13 未签名。
+正式版由 [GitHub Actions](https://github.com/yuantongkang/WinFontStudio/actions/workflows/build.yml) 从版本标签构建。v0.1.14 未签名。
 
 The signing workflow is configured for [SignPath.io](https://about.signpath.io) and the [SignPath Foundation](https://signpath.org). When enabled, signing requires manual approval.
 

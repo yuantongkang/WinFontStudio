@@ -17,9 +17,12 @@ public sealed class AppState
         var selected = Targets.Where(t => t.IsEnabled && !t.IsProtected).ToList();
         if (selected.Count == 0) return "尚未选择要处理的字体";
         int remove = selected.Count(t => t.Action == TargetActionKind.RemoveFile);
+        int add = selected.Count(t => t.Action == TargetActionKind.AddVariable);
+        int replace = selected.Count - remove - add;
         int custom = selected.Count(t => !string.IsNullOrEmpty(t.CustomSourceFilePath));
         var changes = new List<string>();
-        if (selected.Count > remove) changes.Add($"替换或添加 {selected.Count - remove} 项");
+        if (replace > 0) changes.Add($"覆盖原字体 {replace} 项");
+        if (add > 0) changes.Add($"添加可变字体 {add} 项");
         if (custom > 0) changes.Add($"其中单独指定 {custom} 项");
         if (remove > 0) changes.Add($"移除 {remove} 个斜体文件（部分英文可能变成斜体）");
         return string.Join("，", changes);

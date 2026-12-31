@@ -144,6 +144,9 @@ public sealed class BackupRestoreService
         var records = storage.CaptureFiles(allNames, AclAndCacheService.WindowsFontsDir, fontsBackupDir,
             Path.Combine(destination, "fonts"), removedSet, progress, ct);
 
+        if (records.Count == 0 && (isGoldenBaseline || allNames.All(removedSet.Contains)))
+            throw new InvalidDataException("未找到可备份的系统字体，已停止操作。");
+
         int reused = records.Count(r => r.Reused);
         progress?.Report(new OperationProgress(85, "备份注册表", $"新存 {records.Count - reused} 个字体文件，复用 {reused} 个。"));
         var regFiles = _registry.ExportAllFontRegistryBackups(regBackupDir);
@@ -165,7 +168,6 @@ public sealed class BackupRestoreService
             RegistryHashes = regFiles.ToDictionary(p => Path.GetFileName(p), BigEndianIO.Sha256FileHex)
         };
 
-        if (records.Count == 0 && isGoldenBaseline) throw new InvalidDataException("未找到可备份的系统字体。");
         await WriteEmergencyRestoreScriptAsync(snapshotDir, ct);
         await WriteAtomicAsync(Path.Combine(snapshotDir, "manifest.json"),
             JsonSerializer.Serialize(manifest, WinFontStudioJsonContext.Default.BackupManifest), ct);
@@ -494,7 +496,8 @@ public sealed class BackupRestoreService
         }, ct);
     }
 
-    internal static bool IsLocalDeployment(BackupManifest m) => !m.IsGoldenBaseline && m.Generated.Count > 0 &&
+    internal static bool IsLocalDeployment(BackupManifest m) => !m.IsGoldenBaseline &&
+        (m.Generated.Count > 0 || m.Originals.Any(r => r.WasRemoved)) &&
         !m.Id.StartsWith("imported-", StringComparison.OrdinalIgnoreCase) &&
         m.Status is "active" or "prepared-pending-reboot" or "deploying" or "restore-scheduled" or "restored";
 

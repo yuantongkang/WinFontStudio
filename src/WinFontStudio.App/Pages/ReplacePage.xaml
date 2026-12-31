@@ -156,8 +156,8 @@
                             <CheckBox x:Name="ChkIncludeMono" Grid.Row="0" Grid.Column="0" Content="替换等宽字体（含 Consolas）" Click="OptionCheck_Changed" />
                             <CheckBox x:Name="ChkCleanItalics" Grid.Row="0" Grid.Column="1" Content="移除单独的斜体文件" Click="OptionCheck_Changed" />
 
-                            <CheckBox x:Name="ChkFontLink" Grid.Row="1" Grid.Column="0" Content="缺字时优先使用新字体（FontLink）" IsChecked="True" Click="OptionCheck_Changed" />
-                            <CheckBox x:Name="ChkFontSubstitutes" Grid.Row="1" Grid.Column="1" Content="更换旧版对话框字体（MS Shell Dlg）" IsChecked="True" Click="OptionCheck_Changed" />
+                            <CheckBox x:Name="ChkFontLink" Grid.Row="1" Grid.Column="0" Content="缺字时优先使用新字体（FontLink）" Click="OptionCheck_Changed" />
+                            <CheckBox x:Name="ChkFontSubstitutes" Grid.Row="1" Grid.Column="1" Content="更换旧版对话框字体（MS Shell Dlg）" Click="OptionCheck_Changed" />
 
                             <CheckBox x:Name="ChkWindowMetrics" Grid.Row="2" Grid.Column="0" Content="6 项界面字体统一改为 9 pt 常规" Click="OptionCheck_Changed" />
                             <CheckBox x:Name="ChkClearCache" Grid.Row="2" Grid.Column="1" Content="清理字体缓存" IsChecked="True" Click="OptionCheck_Changed" />

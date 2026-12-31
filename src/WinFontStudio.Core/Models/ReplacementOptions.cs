@@ -20,15 +20,18 @@ public sealed class ReplacementOptions
     public ExecutionMode ExecutionMode { get; set; } = ExecutionMode.BootAtomicMoveFileEx;
     public bool IncludeMonospace { get; set; } = false;
     public bool CleanNativeItalics { get; set; }
-    public bool UpdateFontLink { get; set; } = true;
-    public bool UpdateFontSubstitutes { get; set; } = true;
+    public bool UpdateFontLink { get; set; }
+    public bool UpdateFontSubstitutes { get; set; }
     public bool SyncWindowMetrics { get; set; }
+    public bool RequiresPrimaryInstallation => UpdateFontLink || UpdateFontSubstitutes || SyncWindowMetrics;
+    // Offline package builders can explicitly request renamed copies for targets without a local original.
+    public bool CreateMissingTargets { get; set; }
     public bool ClearFontCache { get; set; } = true;
     public bool PreferFontToolsInstancer { get; set; } = true;
     public bool KillExplorerOnHotSwap { get; set; } = false;
     public string OutputDataRoot { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "WinFontStudio");
     public string PrimaryFontDisplayName { get; set; } = string.Empty;
-    public string PrimaryFontInstalledFileName { get; set; } = "CustomPrimary.ttf";
+    public string PrimaryFontInstalledFileName { get; set; } = string.Empty;
 }
 
 public sealed class WindowMetricFontItem

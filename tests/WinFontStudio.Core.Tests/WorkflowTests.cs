@@ -124,12 +124,13 @@ public sealed class WorkflowTests : IDisposable
     }
 
     [Fact]
-    public async Task PackagePreservesOriginalAndVerifiesAllPresetOutputs()
+    public async Task OfflinePackageCanExplicitlyCreateMissingTargetsAndInstallTheSource()
     {
         var source = FontInspector.InspectFile(Font("source.ttf", "Segoe UI"));
         var targets = SystemFontCatalog.CreateDefaultCatalog();
         var result = await new FontPackageGenerator(root).GeneratePackageAsync(source, [], targets,
-            new() { OutputDataRoot = root }, Path.Combine(root, "pack"));
+            new() { OutputDataRoot = root, CreateMissingTargets = true, UpdateFontLink = true }, Path.Combine(root, "pack"));
+        Assert.Empty(result.SkippedMissingOriginals);
         Assert.Equal(targets.Count(t => t.IsEnabled && t.Action != TargetActionKind.RemoveFile) + 1, result.GeneratedFiles.Count);
         var original = Assert.Single(result.GeneratedFiles, f => f.Kind == "original-primary");
         Assert.Equal(source.Sha256, original.Sha256);
@@ -207,7 +208,7 @@ public sealed class WorkflowTests : IDisposable
     {
         var source = FontInspector.InspectFile(Font("source.ttf"));
         var package = await new FontPackageGenerator(root).GeneratePackageAsync(source, [],
-            SystemFontCatalog.CreateDefaultCatalog(), new() { OutputDataRoot = root }, Path.Combine(root, "pack"));
+            SystemFontCatalog.CreateDefaultCatalog(), new() { OutputDataRoot = root, CreateMissingTargets = true }, Path.Combine(root, "pack"));
         var zip = Path.Combine(root, "backup.zip");
         await backup.ExportBackupToZipAsync(await Snapshot(), zip);
         var imported = await backup.ImportBackupFromZipAsync(zip, Path.Combine(root, "imported"));
@@ -294,6 +295,15 @@ public sealed class WorkflowTests : IDisposable
         await backup.ExportBackupToZipAsync(m, zip);
         using var archive = ZipFile.OpenRead(zip);
         Assert.Equal(["fonts/segoeui.ttf", "manifest.json", "reg/Fonts.reg"], archive.Entries.Select(e => e.FullName).Order());
+    }
+
+    [Fact]
+    public async Task CleanupWithNoExistingFilesCannotPublishAnEmptySnapshot()
+    {
+        var source = FontInspector.InspectFile(Font("source.ttf"));
+        await Assert.ThrowsAsync<InvalidDataException>(() => backup.CreatePreDeploySnapshotAsync(
+            root, source, "Custom", [], [$"wfs-absent-{Guid.NewGuid():N}.ttf"]));
+        Assert.Empty(backup.ListBackups(root));
     }
 
     [Fact]

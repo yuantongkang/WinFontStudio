@@ -10,9 +10,13 @@ public sealed class GeneratedPackageResult
     public string ManifestPath { get; init; } = string.Empty;
     public bool UsedFontToolsStaticInstancer { get; init; }
     public List<GeneratedFileRecord> GeneratedFiles { get; init; } = new();
+    public List<string> SkippedMissingOriginals { get; init; } = new();
     public List<string> FilesToRemove { get; init; } = new();
     public List<string> RegistryValuesToRemove { get; init; } = new();
     public Dictionary<string, string> RegistryValuesToAdd { get; init; } = new();
+
+    public string DescribeSkippedOriginals() => SkippedMissingOriginals.Count == 0 ? string.Empty
+        : $"找不到原件，已跳过 {SkippedMissingOriginals.Count} 项：{string.Join("、", SkippedMissingOriginals)}。";
 }
 
 /// <summary>
@@ -41,8 +45,9 @@ public sealed class FontPackageGenerator
         ct.ThrowIfCancellationRequested();
         var enabledTargets = targets.Where(t => t.IsEnabled && !t.IsProtected).Select(t => t.Copy()).ToList();
         if (enabledTargets.Count == 0) throw new InvalidOperationException("请先在系统字体清单中选择要处理的字体。");
-        string sanitizedFileName = FontFiles.PrimaryName(primarySource);
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { sanitizedFileName };
+        string? primaryFileName = options.RequiresPrimaryInstallation ? FontFiles.PrimaryName(primarySource) : null;
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (primaryFileName != null) names.Add(primaryFileName);
         foreach (var target in enabledTargets)
         {
             if (!names.Add(FontFiles.RequireName(target.FileName)))
@@ -64,18 +69,18 @@ public sealed class FontPackageGenerator
             throw new IOException("导出目录已有内容，请选择空目录。");
         using var work = new WorkingDirectory(destination.Parent.FullName);
         var result = await BuildAsync(primarySource, additionalWeights, enabledTargets, options, work.DirectoryPath,
-            outputDirectory, sanitizedFileName, progress, ct);
+            outputDirectory, primaryFileName, progress, ct);
         ct.ThrowIfCancellationRequested();
         work.Publish(destination.FullName);
         options.PrimaryFontDisplayName = primarySource.FamilyName;
-        options.PrimaryFontInstalledFileName = sanitizedFileName;
+        options.PrimaryFontInstalledFileName = primaryFileName ?? string.Empty;
         progress?.Report(new OperationProgress(100, "打包完成", $"已生成 {result.GeneratedFiles.Count} 个字体和 WinRE-Apply.cmd。"));
         return result;
     }
 
     private async Task<GeneratedPackageResult> BuildAsync(SourceFontInfo primarySource,
         IReadOnlyList<SourceFontInfo> additionalWeights, List<FontTargetEntry> enabledTargets, ReplacementOptions options,
-        string outputDirectory, string finalDirectory, string sanitizedFileName, IProgress<OperationProgress>? progress, CancellationToken ct)
+        string outputDirectory, string finalDirectory, string? primaryFileName, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
         string instancesDir = Path.Combine(outputDirectory, "_instances");
         var activeBuildTargets = enabledTargets.Where(t => t.Action != TargetActionKind.RemoveFile).ToList();
@@ -221,22 +226,31 @@ public sealed class FontPackageGenerator
                 templates[i][j] = await ResolveWeightFontAsync(target.Faces[j].EffectiveInstanceWeight, target.CustomSourceFilePath);
         }
         var originals = new OriginalFontStore(options.OutputDataRoot, systemDirectory, ct);
-        var generatedFiles = WriteTargets(activeBuildTargets, templates, originals, donors, outputDirectory, progress, ct);
-
-        // Register unmodified primary source font so apps & FontLink can reference it directly
+        var (generatedFiles, missing) = WriteTargets(activeBuildTargets, templates, originals, donors,
+            options.CreateMissingTargets, outputDirectory, progress, ct);
         ct.ThrowIfCancellationRequested();
-        string primaryOutPath = Path.Combine(outputDirectory, sanitizedFileName);
-        File.Copy(primarySource.FilePath, primaryOutPath, overwrite: true);
-        string primaryRegName = $"{primarySource.FamilyName} (TrueType)";
-        string hash = BigEndianIO.Sha256FileHex(primaryOutPath);
+        if (generatedFiles.Count == 0 && missing.Count > 0)
+            throw new InvalidOperationException($"找不到所选字体的原件，已停止替换：{string.Join("、", missing)}。");
+
+        string primaryPath = primarySource.FilePath;
+        if (primaryFileName != null)
+        {
+            primaryPath = Path.Combine(outputDirectory, primaryFileName);
+            File.Copy(primarySource.FilePath, primaryPath);
+        }
+        string hash = BigEndianIO.Sha256FileHex(primaryPath);
         if (primarySource.Sha256.Length > 0 && !string.Equals(primarySource.Sha256, hash, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("源字体在加载后发生变化，请重新选择字体。");
-        generatedFiles.Add(new GeneratedFileRecord
+        if (primaryFileName != null)
         {
-            FileName = sanitizedFileName, Kind = "original-primary", Sha256 = hash, Size = new FileInfo(primaryOutPath).Length,
-            IsAddedFile = true, RegistryValueName = primaryRegName
-        });
-        regAdd[primaryRegName] = sanitizedFileName;
+            string primaryRegName = $"{primarySource.FamilyName} (TrueType)";
+            generatedFiles.Add(new GeneratedFileRecord
+            {
+                FileName = primaryFileName, Kind = "original-primary", Sha256 = hash, Size = new FileInfo(primaryPath).Length,
+                IsAddedFile = true, RegistryValueName = primaryRegName
+            });
+            regAdd[primaryRegName] = primaryFileName;
+        }
 
         if (Directory.Exists(instancesDir)) Directory.Delete(instancesDir, recursive: true);
 
@@ -252,6 +266,7 @@ public sealed class FontPackageGenerator
             ManifestPath = Path.Combine(finalDirectory, "package-manifest.json"),
             UsedFontToolsStaticInstancer = usedFontTools,
             GeneratedFiles = generatedFiles,
+            SkippedMissingOriginals = missing,
             FilesToRemove = filesToRemove,
             RegistryValuesToRemove = regRemove,
             RegistryValuesToAdd = regAdd
@@ -264,17 +279,17 @@ public sealed class FontPackageGenerator
         return result;
     }
 
-    private static List<GeneratedFileRecord> WriteTargets(IReadOnlyList<FontTargetEntry> targets,
+    private static (List<GeneratedFileRecord> Files, List<string> Missing) WriteTargets(IReadOnlyList<FontTargetEntry> targets,
         SfntFont[][] templates, OriginalFontStore originals, IReadOnlyDictionary<SfntFont, Lazy<TrueTypeFace>> donors,
-        string directory, IProgress<OperationProgress>? progress, CancellationToken ct)
+        bool createMissingTargets, string directory, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
-        if (targets.Count == 0) return [];
+        if (targets.Count == 0) return ([], []);
         // TTC faces built from the same template share their large glyph tables on disk.
         long largest = templates.Max(faces => faces.Distinct().Sum(face => face.Tables.Values.Sum(table => table.LongLength)));
         long budget = Math.Min(256L << 20, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 8);
         int limit = Math.Min(targets.Count, Math.Min(FontFiles.WorkerLimit, Math.Max(4, Environment.ProcessorCount / 2)));
         int workers = (int)Math.Clamp(budget / Math.Max(32L << 20, largest * 3), 1, limit);
-        var results = new GeneratedFileRecord[targets.Count];
+        var results = new GeneratedFileRecord?[targets.Count];
         int next = 0;
         object gate = new();
         FontFiles.Process(workers, ct, _ =>
@@ -295,7 +310,12 @@ public sealed class FontPackageGenerator
                 var entry = targets[i];
                 try
                 {
-                    var faces = BuildFaces(entry, originals, templates[i], donors, ct);
+                    var faces = OverlayOriginal(entry, originals, templates[i], donors, ct);
+                    if (faces == null)
+                    {
+                        if (!createMissingTargets && entry.Action != TargetActionKind.AddVariable) continue;
+                        faces = CreateFaces(entry, templates[i]);
+                    }
                     results[i] = WriteTarget(entry, faces, directory, ref buffer, ct);
                 }
                 catch (Exception ex) when (ex is InvalidDataException or OverflowException or ArgumentOutOfRangeException or IndexOutOfRangeException)
@@ -304,7 +324,8 @@ public sealed class FontPackageGenerator
                 }
             }
         });
-        return results.ToList();
+        var missing = targets.Where((_, i) => results[i] == null).Select(t => t.FileName).ToList();
+        return (results.OfType<GeneratedFileRecord>().ToList(), missing);
     }
 
     private static SfntFont[] CreateFaces(FontTargetEntry target, SfntFont[] templates)
@@ -319,13 +340,13 @@ public sealed class FontPackageGenerator
         return faces;
     }
 
-    private static SfntFont[] BuildFaces(FontTargetEntry target, OriginalFontStore originals, SfntFont[] templates,
+    private static SfntFont[]? OverlayOriginal(FontTargetEntry target, OriginalFontStore originals, SfntFont[] templates,
         IReadOnlyDictionary<SfntFont, Lazy<TrueTypeFace>> donors, CancellationToken ct)
     {
         using var original = originals.Open(target.FileName);
         using var variableBase = original == null && target.Action == TargetActionKind.AddVariable && target.Category == TargetCategory.Win11Variable
             ? originals.Open("SegUIVar.ttf") : null;
-        if (original == null && variableBase == null) return CreateFaces(target, templates);
+        if (original == null && variableBase == null) return null;
         var reader = new SfntFont.Reader(original ?? variableBase!);
         if (reader.IsCollection != (target.Action == TargetActionKind.ReplaceTtc) || reader.FaceCount > 256)
             throw new InvalidDataException("原件的字体集格式与目标不符。");

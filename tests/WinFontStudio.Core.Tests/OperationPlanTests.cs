@@ -41,6 +41,24 @@ public sealed class OperationPlanTests : IDisposable
     }
 
     [Fact]
+    public void CleanupWithoutAStandaloneFontStillParticipatesInRestoreHistory()
+    {
+        var earlier = Snapshot(1, "arial.ttf", "old", "new");
+        var cleanup = Snapshot(2, "ariali.ttf", "italic", "unused");
+        cleanup.Generated.Clear();
+        cleanup.Originals[0].WasRemoved = true;
+        File.Delete(Path.Combine(root.FullName, "ariali.ttf"));
+        var later = Snapshot(3, "segoeui.ttf", "old", "new");
+        BackupManifest[] history = [earlier, cleanup, later];
+
+        var fromEarlier = RestorePlan.Create(earlier, history, root.FullName, null, default);
+        Assert.Contains(fromEarlier.Changed, t => t.Record.FileName == "ariali.ttf");
+        var fromCleanup = RestorePlan.Create(cleanup, history, root.FullName, null, default);
+        Assert.Contains(fromCleanup.Changed, t => t.Record.FileName == "segoeui.ttf");
+        Assert.DoesNotContain(fromCleanup.Changed, t => t.Record.FileName == "arial.ttf");
+    }
+
+    [Fact]
     public void LaterSnapshotDoesNotRewindEarlierOrForeignChanges()
     {
         var first = Snapshot(1, "a.ttf", "a0", "a1");

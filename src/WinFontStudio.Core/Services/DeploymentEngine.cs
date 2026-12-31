@@ -99,7 +99,6 @@ public sealed class DeploymentEngine
         progress?.Report(new(76, "保存替换记录", "正在保存本次替换的文件清单。") { CanCancel = false });
         await _backup.SaveManifestAsync(snapshot);
         await receipt.SaveAsync(root, CancellationToken.None);
-        progress?.Report(new(77, "更新注册表", "正在更新 Windows 字体映射。") { CanCancel = false });
         int updated = ApplySettings(package, snapshot, settings, progress);
         var (queued, hot) = DeployFiles(plan, settings, package.OutputDirectory, holding, work, progress);
 
@@ -117,7 +116,8 @@ public sealed class DeploymentEngine
         }
         string summary = (queued > 0 ? $"待重启处理 {queued} 项。" : "") +
                          (hot > 0 ? $"已立即处理 {hot} 项。" : "") +
-                         (plan.Skipped > 0 ? $"已跳过 {plan.Skipped} 个相同文件。" : "") + snapshot.Note;
+                         (plan.Skipped > 0 ? $"已跳过 {plan.Skipped} 个相同文件。" : "") +
+                         package.DescribeSkippedOriginals() + snapshot.Note;
         progress?.Report(new(100, queued > 0 ? "等待重启" : "替换完成", summary) { CanCancel = false });
         return new(snapshot, package, queued, hot, updated, queued > 0, summary);
     }
@@ -142,6 +142,9 @@ public sealed class DeploymentEngine
     private int ApplySettings(GeneratedPackageResult package, BackupManifest snapshot, ReplacementOptions options,
         IProgress<OperationProgress>? progress)
     {
+        if (package.RegistryValuesToAdd.Count == 0 && package.RegistryValuesToRemove.Count == 0 && package.FilesToRemove.Count == 0)
+            return 0;
+        progress?.Report(new(77, "更新注册表", "正在更新 Windows 字体映射。") { CanCancel = false });
         snapshot.RemovedRegistryValues = _registry.ApplyFontsRegistryChanges(package.RegistryValuesToRemove,
             package.FilesToRemove, package.RegistryValuesToAdd);
         string family = options.PrimaryFontDisplayName;

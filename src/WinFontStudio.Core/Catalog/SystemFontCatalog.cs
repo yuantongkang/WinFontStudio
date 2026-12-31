@@ -89,8 +89,6 @@ public static class SystemFontCatalog
                 Description = "界面正文字体",
                 Category = TargetCategory.Win11Variable,
                 Action = TargetActionKind.AddVariable,
-                DefaultCoreEnabled = true,
-                DefaultAggressiveEnabled = true,
                 RegistryValueName = "Segoe UI Variable Text (TrueType)",
                 Faces = new[] { new FaceSpec(400, "Segoe UI Variable Text", "Regular", "Segoe UI Variable Text", "SegoeUIVariableText", "Segoe UI Variable Text", "Regular") }
             },
@@ -101,8 +99,6 @@ public static class SystemFontCatalog
                 Description = "大标题字体",
                 Category = TargetCategory.Win11Variable,
                 Action = TargetActionKind.AddVariable,
-                DefaultCoreEnabled = true,
-                DefaultAggressiveEnabled = true,
                 RegistryValueName = "Segoe UI Variable Display (TrueType)",
                 Faces = new[] { new FaceSpec(400, "Segoe UI Variable Display", "Regular", "Segoe UI Variable Display", "SegoeUIVariableDisplay", "Segoe UI Variable Display", "Regular") }
             },
@@ -113,8 +109,6 @@ public static class SystemFontCatalog
                 Description = "小字号界面字体",
                 Category = TargetCategory.Win11Variable,
                 Action = TargetActionKind.AddVariable,
-                DefaultCoreEnabled = true,
-                DefaultAggressiveEnabled = true,
                 RegistryValueName = "Segoe UI Variable Small (TrueType)",
                 Faces = new[] { new FaceSpec(400, "Segoe UI Variable Small", "Regular", "Segoe UI Variable Small", "SegoeUIVariableSmall", "Segoe UI Variable Small", "Regular") }
             },

@@ -79,6 +79,76 @@ public sealed class GlyphOverlayTests : IDisposable
     }
 
     [Fact]
+    public async Task DefaultPackageOverlaysOnlyExistingOriginalsWithoutInstallingTheDonor()
+    {
+        string live = Path.Combine(root.FullName, "segoeui.ttf");
+        var original = Face("Segoe UI", 2000, ('A', Triangle(100)), ('B', Triangle(200)));
+        original.SaveToFile(live);
+        string originalHash = Sha256FileHex(live);
+        string path = Path.Combine(root.FullName, "source.ttf");
+        Face("New", 1000, ('A', Triangle(350)), ('C', Triangle(400))).SaveToFile(path);
+        var targets = SystemFontCatalog.CreateDefaultCatalog().Where(t => t.FileName is "segoeui.ttf" or "arial.ttf").ToArray();
+        var options = new ReplacementOptions { OutputDataRoot = root.FullName };
+        var package = await new FontPackageGenerator(root.FullName).GeneratePackageAsync(
+            FontInspector.InspectFile(path), [], targets, options, Path.Combine(root.FullName, "out"));
+
+        string output = Path.Combine(package.OutputDirectory, "segoeui.ttf");
+        var merged = new TrueTypeFace(SfntFont.LoadFromFile(output));
+        Assert.True(SfntFont.ContainsWindowsFamilyName(output, "Segoe UI"));
+        Assert.Equal(700, ReadInt16(merged.Glyph(merged.Characters['A']), 6));
+        Assert.Equal(2000, merged.Advance(merged.Characters['A']));
+        Assert.Equal(Triangle(200), merged.Glyph(merged.Characters['B']).ToArray());
+        Assert.False(merged.Characters.ContainsKey('C'));
+        Assert.Equal(originalHash, Sha256FileHex(live));
+        Assert.Equal(["segoeui.ttf"], package.GeneratedFiles.Select(f => f.FileName));
+        Assert.Equal(output, Assert.Single(Directory.GetFiles(package.OutputDirectory, "*.ttf")));
+        Assert.Empty(package.RegistryValuesToAdd);
+        Assert.Empty(package.RegistryValuesToRemove);
+        Assert.Empty(options.PrimaryFontInstalledFileName);
+        var manifest = System.Text.Json.JsonSerializer.Deserialize(File.ReadAllText(package.ManifestPath),
+            WinFontStudioJsonContext.Default.GeneratedPackageResult)!;
+        Assert.Equal(["arial.ttf"], manifest.SkippedMissingOriginals);
+        Assert.Equal("segoeui.ttf", Assert.Single(manifest.GeneratedFiles).FileName);
+    }
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, true)]
+    public async Task SettingsThatReferenceTheDonorInstallItOnceAlongsideTheOverlay(bool link, bool substitute, bool metrics)
+    {
+        Face("Segoe UI", 1000, ('A', Triangle(100))).SaveToFile(Path.Combine(root.FullName, "segoeui.ttf"));
+        string path = Path.Combine(root.FullName, "source.ttf");
+        Face("New", 1000, ('A', Triangle(350))).SaveToFile(path);
+        var source = FontInspector.InspectFile(path);
+        var options = new ReplacementOptions
+        {
+            OutputDataRoot = root.FullName, UpdateFontLink = link, UpdateFontSubstitutes = substitute, SyncWindowMetrics = metrics
+        };
+        var target = SystemFontCatalog.CreateDefaultCatalog().Single(t => t.FileName == "segoeui.ttf");
+        var package = await new FontPackageGenerator(root.FullName).GeneratePackageAsync(source, [], [target], options,
+            Path.Combine(root.FullName, "out"));
+        Assert.Equal(["segoeui.ttf", "New.ttf"], package.GeneratedFiles.Select(f => f.FileName));
+        Assert.Equal("New.ttf", options.PrimaryFontInstalledFileName);
+        Assert.Equal("New.ttf", package.RegistryValuesToAdd["New (TrueType)"]);
+        Assert.Equal(source.Sha256, Sha256FileHex(Path.Combine(package.OutputDirectory, "New.ttf")));
+        Assert.True(SfntFont.ContainsWindowsFamilyName(Path.Combine(package.OutputDirectory, "segoeui.ttf"), "Segoe UI"));
+    }
+
+    [Fact]
+    public async Task MissingOriginalAloneCannotPublishARenamedDonor()
+    {
+        string path = Path.Combine(root.FullName, "source.ttf");
+        Face("New", 1000, ('A', Triangle(350))).SaveToFile(path);
+        var target = SystemFontCatalog.CreateDefaultCatalog().Single(t => t.FileName == "segoeui.ttf");
+        string output = Path.Combine(root.FullName, "out");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new FontPackageGenerator(root.FullName).GeneratePackageAsync(
+            FontInspector.InspectFile(path), [], [target], new() { OutputDataRoot = root.FullName }, output));
+        Assert.False(Directory.Exists(output));
+    }
+
+    [Fact]
     public void OverlayUsesUnicodeAndKeepsOriginalIdentitySpacingAndFallback()
     {
         var original = Face("Original", 2048, ('A', Triangle(150)), ('B', Composite(1)), (0x20000, Triangle(60)));
@@ -295,8 +365,10 @@ public sealed class GlyphOverlayTests : IDisposable
         string path = Path.Combine(root.FullName, "donor.ttf");
         donor.SaveToFile(path);
         var target = SystemFontCatalog.CreateDefaultCatalog().Single(entry => entry.FileName == "SegUIVarText.ttf");
+        target.IsEnabled = true;
         var package = await new FontPackageGenerator(root.FullName).GeneratePackageAsync(FontInspector.InspectFile(path), [],
             [target], new() { OutputDataRoot = root.FullName, PreferFontToolsInstancer = false }, Path.Combine(root.FullName, "out"));
+        Assert.Equal(target.FileName, package.RegistryValuesToAdd["Segoe UI Variable Text (TrueType)"]);
         string result = Path.Combine(package.OutputDirectory, target.FileName);
         Assert.True(SfntFont.ContainsWindowsFamilyName(result, "Segoe UI Variable Text"));
         var face = SfntFont.LoadFromFile(result);

@@ -70,6 +70,26 @@ public sealed class OpenTypeEngineTests
     }
 
     [Fact]
+    public void DefaultsKeepWindowsFontMappingsAndMetrics()
+    {
+        var options = new ReplacementOptions();
+        Assert.False(options.UpdateFontLink);
+        Assert.False(options.UpdateFontSubstitutes);
+        Assert.False(options.SyncWindowMetrics);
+    }
+
+    [Theory]
+    [InlineData(ReplacementPreset.AggressiveFull)]
+    [InlineData(ReplacementPreset.CoreSystemUi)]
+    public void PresetsOverlaySegoeVariableWithoutAddingSeparateAliases(ReplacementPreset preset)
+    {
+        var catalog = SystemFontCatalog.CreateDefaultCatalog();
+        SystemFontCatalog.ApplyPreset(catalog, preset, includeMonospace: false, cleanNativeItalics: false);
+        Assert.Contains(catalog, t => t.IsEnabled && t.FileName == "SegUIVar.ttf");
+        Assert.DoesNotContain(catalog, t => t.IsEnabled && t.Action == TargetActionKind.AddVariable);
+    }
+
+    [Fact]
     public void PresetsKeepNativeItalicsUnlessRemovalIsRequested()
     {
         var options = new ReplacementOptions();
